@@ -21,7 +21,9 @@ const name=v=>rtl()&&v.heTitle?v.heTitle:v.title;
 const favTitle=v=>v.favorite?t('Remove from favorites','הסרה מהמועדפים'):t('Add to favorites','הוספה למועדפים');
 const src=v=>v.path||urls.get(v.id);
 const matchFile=f=>f.name===original.filename||/(?:gumball|גאמבול|גמבול).*(?:s0?1[.\s_-]*e0?1|(?:עונה|season)\s*0?1\D+(?:פרק|episode)\s*0?1)(?:\D|$)/i.test(f.name);
-function photo(v){if(!v)return '';if(v.id===original.id)return 'media/young.webp';if(covers.has(v.id))return covers.get(v.id);if(v.drive&&!invalidCovers.has(v.id))return 'https://drive.google.com/thumbnail?id='+v.drive+'&sz=w1200'+(v.resource?'&resourcekey='+encodeURIComponent(v.resource):'');return ''}
+function isGumball(v){return v.id===original.id||(v.published&&v.title===original.title&&v.channel===original.channel)}
+function videoLength(v){return v&&(v.duration||v.listedDuration||(v.id===original.id?1347:0))}
+function photo(v){if(!v)return '';if(isGumball(v))return 'media/young.webp';if(covers.has(v.id))return covers.get(v.id);if(v.drive&&!invalidCovers.has(v.id))return 'https://drive.google.com/thumbnail?id='+v.drive+'&sz=w1200'+(v.resource?'&resourcekey='+encodeURIComponent(v.resource):'');return ''}
 function playPos(v){return v.pos>0&&(!v.duration||v.pos<v.duration-1)?v.pos:0}
 function prog(v){return v&&playPos(v)&&v.duration?'<span class="progress"><i style="width:'+Math.min(100,v.pos/v.duration*100)+'%"></i></span>':''}
 function tell(m){clearTimeout(msgTimer);$('#toast').textContent=m;$('#toast').hidden=false;msgTimer=setTimeout(()=>$('#toast').hidden=true,3900)}
@@ -29,8 +31,8 @@ function titleFor(tabId){return ({all:t('All channels','כל הערוצים'),vo
 const tabs=['all','vod','young','fav','history','recent'];
 function episodes(){let a=data.items.slice();if(tab==='fav')a=a.filter(x=>x.favorite);if(tab==='young')a=a.filter(x=>x.channel===2);if(tab==='history')a=a.filter(x=>x.viewed&&!x.ended).sort((a,b)=>b.viewed-a.viewed);if(tab==='recent')a.sort((a,b)=>b.added-a.added);return a}
 function current(){let v=item(selected);return v&&v.channel===channel?v:channelItems(channel)[0]}
-function meta(v){let a=[];if(v.season)a.push(t('Season ','עונה ')+v.season);if(v.episode)a.push(t('Episode ','פרק ')+v.episode);if(v.duration||v.id===original.id)a.push(timecode(v.duration||1347));if(!src(v)&&v.drive)a.push('Google Drive');else a.push(server?t('Home library','ספרייה ביתית'):t('On this device','במכשיר זה'));return a}
-function artFor(v){return photo(v)?'<img class="'+(v.id===original.id?'posterCut':'')+'" src="'+esc(photo(v))+'" data-art="'+esc(v.id)+'" alt="" referrerpolicy="no-referrer">':''}
+function meta(v){let a=[];if(v.season)a.push(t('Season ','עונה ')+v.season);if(v.episode)a.push(t('Episode ','פרק ')+v.episode);if(videoLength(v))a.push(timecode(videoLength(v)));if(!src(v)&&v.drive)a.push('Google Drive');else a.push(server?t('Home library','ספרייה ביתית'):t('On this device','במכשיר זה'));return a}
+function artFor(v){return photo(v)?'<img class="'+(isGumball(v)?'posterCut':'')+'" src="'+esc(photo(v))+'" data-art="'+esc(v.id)+'" alt="" referrerpolicy="no-referrer">':''}
 document.addEventListener('error',e=>{const el=e.target;if(el.dataset&&el.dataset.art){invalidCovers.add(el.dataset.art);el.remove()}},true);
 function tick(){const el=$('#clock');if(el)el.textContent=new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false})}
 function updateTVTitle(){
@@ -63,7 +65,8 @@ function tile(v,n){
  let vid=!!v,sel=vid?selected===v.id:channel===n, c=vid?v.channel:n;
  let heading=vid?name(v):ch(n), sub=vid?(v.episode?t('Season ','עונה ')+v.season+' · '+t('Episode ','פרק ')+v.episode:C(v.channel)):C(n);
  let key=vid?'video:'+v.id:'channel:'+n;
- return '<button class="'+(vid?'vcard':'channel')+(sel?' selected':'')+'" data-do="'+esc(key)+'" aria-pressed="'+sel+'"><span class="plate">'+(classic()?classicBrand(c):brand(c))+(vid?artFor(v):'')+(vid&&v.favorite?'<span class="heartTag">'+icon('heart')+'</span>':'')+prog(vid?v:channelItems(c)[0])+'</span><span class="caption"><strong dir="auto">'+esc(heading)+'</strong><span dir="auto">'+esc(sub)+'</span></span></button>'
+ const duration=vid&&videoLength(v)?'<span class="time-badge" dir="ltr">'+timecode(videoLength(v))+'</span>':'';
+ return '<button class="'+(vid?'vcard':'channel')+(sel?' selected':'')+'" data-do="'+esc(key)+'" aria-pressed="'+sel+'"><span class="plate">'+(classic()?classicBrand(c):brand(c))+(vid?artFor(v):'')+duration+(vid&&v.favorite?'<span class="heartTag">'+icon('heart')+'</span>':'')+prog(vid?v:channelItems(c)[0])+'</span><span class="caption"><strong dir="auto">'+esc(heading)+'</strong><span dir="auto">'+esc(sub)+'</span></span></button>'
 }
 function renderShelf(){
  let a=episodes();
@@ -71,9 +74,10 @@ function renderShelf(){
  if(tab==='young'&&!a.length){channel=2;selected=''}
  const ids=groupIds[tab]||categories.map((_,i)=>i);
  if(groupIds[tab]&&!ids.includes(channel)){channel=ids[0];selected=(channelItems(channel)[0]||{}).id||''}
- let h=tab==='all'||groupIds[tab]?ids.map(i=>tile(null,i)).join(''):a.map(v=>tile(v)).join('');
+ const showingChannels=tab==='all'||groupIds[tab];
+ let h=showingChannels?ids.map(i=>tile(null,i)).join(''):a.map(v=>tile(v)).join('');
  let hint=tab==='fav'?t('Select the heart on a video to save it here.','סמנו לב ליד סרטון כדי לשמור אותו כאן.'):tab==='history'?t('Videos you start will appear here.','סרטונים שהתחלתם לצפות בהם יופיעו כאן.'):t('Add your first video to this collection.','הוסיפו את הסרטון הראשון לאוסף הזה.');
- $('#shelf').innerHTML=h?'<div class="sgrid'+(prefs.list?' asList':'')+'">'+h+'</div>':'<div class="empty"><h2>'+esc(titleFor(tab))+'</h2><p>'+hint+'</p>'+btn('add','add',t('Add videos','הוספת סרטונים'))+'</div>';
+ $('#shelf').innerHTML=h?'<div class="sgrid'+(showingChannels?'':' episode-grid')+(prefs.list?' asList':'')+'">'+h+'</div>':'<div class="empty"><h2>'+esc(titleFor(tab))+'</h2><p>'+hint+'</p>'+btn('add','add',t('Add videos','הוספת סרטונים'))+'</div>';
 }
 function choose(el){
  if(!el||!el.dataset.do)return;

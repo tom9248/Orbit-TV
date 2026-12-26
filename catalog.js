@@ -15,13 +15,17 @@ const OrbitCatalog = (() => {
       if(!line||line.startsWith('#'))continue;
       const fields=line.split('|').map(x=>x.trim());
       if(fields.length===1&&driveId(fields[0]))fields.unshift('03','Drive video '+(byDrive.size+1));
-      const [channel,title,url,s,e,he]=fields;
+      const [channel,title,url,s,e,he,runtime]=fields;
       const drive=url&&driveId(url);
-      if(!drive||!title||title.length>150||fields.length>6||!/^\d{1,2}$/.test(channel)||+channel<1||+channel>categories.length||String(he||'').length>150)throw Error('row');
+      if(!drive||!title||title.length>150||fields.length>7||!/^\d{1,2}$/.test(channel)||+channel<1||+channel>categories.length||String(he||'').length>150)throw Error('row');
       const resource=new URL(url).searchParams.get('resourcekey')||'';
       if(resource&&!/^[a-zA-Z0-9_-]{1,250}$/.test(resource))throw Error('key');
       const episode=number(e),season=number(s)||(episode?1:0);
       const v={id:drive===original.drive?original.id:'pub-'+drive,drive,resource,title,heTitle:he||'',channel:Number(channel)-1,season,episode};
+      if(runtime){
+        if(!/^\d{1,4}:[0-5]\d$/.test(runtime))throw Error('runtime');
+        const [min,sec]=runtime.split(':');v.listedDuration=Number(min)*60+Number(sec)
+      }
       if(drive===original.drive)v.filename=original.filename;
       byDrive.set(drive,v)
     }
@@ -52,6 +56,7 @@ const OrbitCatalog = (() => {
       const old=byDrive.get(row.drive)||byId.get(row.id);
       if(hidden.has(row.drive)||(old&&!managed(old)))continue;
       const v=Object.assign({added:now+i},old,row,{published:true});
+      if(!row.listedDuration)delete v.listedDuration;
       if(old&&(old.personalEdit||(!old.published&&old.id===original.id&&['title','heTitle','channel'].some(k=>old[k]!==original[k])))){
         v.personalEdit=true;
         for(const k of ['title','heTitle','channel'])v[k]=old[k]

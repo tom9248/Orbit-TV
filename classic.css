@@ -44,3 +44,24 @@ html{scrollbar-width:none}html::-webkit-scrollbar{display:none}.classic #rail .m
 .classic .sgrid.asList .identity{font-size:1.55vw}
 .classic #rail .ic{stroke-width:1.57}
 @media(max-width:720px){.classic #rail .miniBrand{display:none}.classic .sgrid .identity,.classic .sgrid.asList .identity{font-size:3.4vw}.classic .cStation{right:.7%;width:13%}}
+
+/* Episode cards have two lines of text. Keep the zoom inside each grid cell. */
+.classic .sgrid.episode-grid:not(.asList){
+  grid-template-columns:repeat(4,minmax(0,1fr));gap:2.45vw 1.55vw;
+  padding:.65vw 1.8vw 2vw
+}
+.classic .sgrid.episode-grid:not(.asList) .plate{aspect-ratio:16/9;border-radius:.46vw}
+.classic .sgrid.episode-grid:not(.asList) .vcard.selected{transform:none}
+.classic .sgrid.episode-grid:not(.asList) .vcard.selected .plate{
+  transform:scale(1.035);box-shadow:0 0 0 .18vw #fff
+}
+.classic .sgrid.episode-grid:not(.asList) .caption{font-size:1.29vw;gap:.23em;margin-top:.15em}
+.classic .sgrid.episode-grid:not(.asList) .caption span{font-size:.94em;color:#ccc}
+.classic .sgrid.episode-grid:not(.asList) .selected .caption span{color:#ff5597}
+.time-badge{position:absolute;bottom:7%;right:4%;background:#070709df;color:white;font-weight:700;font-size:.83em;padding:.2em .48em;border-radius:.28em;line-height:1.24;font-variant-numeric:tabular-nums}
+@media(max-width:720px){
+ .classic .sgrid.episode-grid:not(.asList){grid-template-columns:repeat(2,minmax(0,1fr));gap:4.5vw 3.4vw;padding:1vw .8vw 3vw}
+ .classic .sgrid.episode-grid:not(.asList) .caption{font-size:3vw}
+ .classic .sgrid.episode-grid:not(.asList) .vcard.selected .plate{box-shadow:0 0 0 2px white}
+ .time-badge{font-size:2.55vw}
+}
