@@ -3,3 +3,4 @@
 # Use the number from the guide. The season, episode and Hebrew title are optional.
 # Channel | Title | Google Drive video link | Season | Episode | Hebrew title
 03 | The Amazing World of Gumball | https://drive.google.com/file/d/18LRl0cETJaJfxQB_V_IbeBnXuh8UckU2/view | 1 | 1 | העולם המופלא של גאמבול
+03 | The Amazing World of Gumball | https://drive.google.com/file/d/18XhVkfc-WLpQVffVshg9foO1wbOTz5wj/view | 1 | 2 | העולם המופלא של גאמבול
