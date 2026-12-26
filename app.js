@@ -19,7 +19,7 @@ const C=n=>data.names[n]||categories[n][rtl()?1:0],ch=n=>t('Channel ','ערוץ 
 const item=id=>data.items.find(v=>v.id===id),channelItems=n=>data.items.filter(v=>v.channel===n);
 const name=v=>rtl()&&v.heTitle?v.heTitle:v.title;
 const favTitle=v=>v.favorite?t('Remove from favorites','הסרה מהמועדפים'):t('Add to favorites','הוספה למועדפים');
-const src=v=>v.path||urls.get(v.id);
+const src=v=>v.mp4||v.path||urls.get(v.id);
 const matchFile=f=>f.name===original.filename||/(?:gumball|גאמבול|גמבול).*(?:s0?1[.\s_-]*e0?1|(?:עונה|season)\s*0?1\D+(?:פרק|episode)\s*0?1)(?:\D|$)/i.test(f.name);
 function isGumball(v){return v.id===original.id||(v.published&&v.title===original.title&&v.channel===original.channel)}
 function videoLength(v){return v&&(v.duration||v.listedDuration||(v.id===original.id?1347:0))}
@@ -31,7 +31,7 @@ function titleFor(tabId){return ({all:t('All channels','כל הערוצים'),vo
 const tabs=['all','vod','young','fav','history','recent'];
 function episodes(){let a=data.items.slice();if(tab==='fav')a=a.filter(x=>x.favorite);if(tab==='young')a=a.filter(x=>x.channel===2);if(tab==='history')a=a.filter(x=>x.viewed&&!x.ended).sort((a,b)=>b.viewed-a.viewed);if(tab==='recent')a.sort((a,b)=>b.added-a.added);return a}
 function current(){let v=item(selected);return v&&v.channel===channel?v:channelItems(channel)[0]}
-function meta(v){let a=[];if(v.season)a.push(t('Season ','עונה ')+v.season);if(v.episode)a.push(t('Episode ','פרק ')+v.episode);if(videoLength(v))a.push(timecode(videoLength(v)));if(!src(v)&&v.drive)a.push('Google Drive');else a.push(server?t('Home library','ספרייה ביתית'):t('On this device','במכשיר זה'));return a}
+function meta(v){let a=[];if(v.season)a.push(t('Season ','עונה ')+v.season);if(v.episode)a.push(t('Episode ','פרק ')+v.episode);if(videoLength(v))a.push(timecode(videoLength(v)));if(!src(v)&&v.drive)a.push('Google Drive');else a.push(v.mp4?t('Online MP4','MP4 מקוון'):server?t('Home library','ספרייה ביתית'):t('On this device','במכשיר זה'));return a}
 function artFor(v){return photo(v)?'<img class="'+(isGumball(v)?'posterCut':'')+'" src="'+esc(photo(v))+'" data-art="'+esc(v.id)+'" alt="" referrerpolicy="no-referrer">':''}
 document.addEventListener('error',e=>{const el=e.target;if(el.dataset&&el.dataset.art){invalidCovers.add(el.dataset.art);el.remove()}},true);
 function tick(){const el=$('#clock');if(el)el.textContent=new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false})}
@@ -108,13 +108,14 @@ function collection(n){
  dialog('collection',C(n),'<div class="stack">'+videos.map(row).join('')+'</div><div class="row">'+btn('add','add',t('Add videos','הוספת סרטונים'))+btn('rename','pen',t('Rename','שינוי שם'),'btn')+'</div>')
 }
 function openAdd(n=channel){
- let content=chooser(n)+'<div class="stack">'+opt('drive','drive',t('Google Drive link','קישור מ־Google Drive'),(online?t('Add a link on this device only','הוספת קישור במכשיר זה בלבד'):t('Paste a video sharing link','הדבקת קישור לשיתוף סרטון')));
+ let content=chooser(n)+'<div class="stack">'+opt('direct','play',t('Direct MP4 link','קישור MP4 ישיר'),t('Best for TV remote playback','מומלץ להפעלה בשלט הטלוויזיה'))+opt('drive','drive',t('Google Drive link','קישור מ־Google Drive'),(online?t('Add a link on this device only','הוספת קישור במכשיר זה בלבד'):t('Paste a video sharing link','הדבקת קישור לשיתוף סרטון')));
  if(online&&!isTV)content+=opt('publish','sync',t('Publish to TVs','פרסום לטלוויזיות'),t('For the owner · publish a Drive link in the public guide','לבעלי המאגר · פרסום קישור Drive במדריך הציבורי'));
  if(!server&&!isTV)content+=opt('files','file',t('MP4 files','קובצי MP4'),t('Choose one or more videos on this device','בחירת סרטון אחד או יותר מהמכשיר'))+opt('folder','folder',t('Video folder','תיקיית סרטונים'),t('Include videos from subfolders','כולל סרטונים מתיקיות משנה'));
  else if(server)content+=opt('refresh','refresh',t('Scan PC folder','סריקת תיקייה במחשב'),t('Use the folder selected on your PC','השתמשו בתיקייה שנבחרה במחשב'));
  content+='</div><p>'+(isTV&&online?t('Published videos appear automatically. Links you enter here stay on this TV.','סרטונים שפורסמו יופיעו אוטומטית. קישורים שתוסיפו כאן יישארו בטלוויזיה זו.'):isTV&&!server?t('For local videos, connect your PC in TV sync.','לצפייה בסרטונים מקומיים, חברו את המחשב בסנכרון טלוויזיה.'):t(server?'The PC library is shared with paired devices.':'Device imports stay in this browser. For synchronized viewing, use TV sync.',''+(server?'ספריית המחשב משותפת עם מכשירים מקושרים.':'ייבוא מקומי נשמר בדפדפן הזה. לצפייה מסונכרנת בחרו בסנכרון טלוויזיה.')))+'</p>';
  dialog('add',t('Add videos','הוספת סרטונים'),content)
 }
+function directForm(n){dialog('direct',t('Add direct MP4','הוספת קישור MP4 ישיר'),formField(t('Direct HTTPS MP4 URL','קישור HTTPS ישיר ל־MP4'),'directURL','','https://example.com/video.mp4')+formField(t('Title','שם הסרטון'),'videoTitle')+chooser(n)+'<p>'+t('Use a publicly accessible direct video URL, not a webpage or Drive preview.','יש להשתמש בקישור ישיר לסרטון, ולא בדף אינטרנט או בתצוגה מקדימה של Drive.')+'</p>'+btn('directSave','add',t('Add video','הוספת סרטון')),'#directURL')}
 function driveForm(n){
  dialog('drive',t('Add from Google Drive','הוספה מ־Google Drive'),formField(t('Video link','קישור לסרטון'),'driveURL','','https://drive.google.com/file/d/…')+formField(t('Title','שם הסרטון'),'videoTitle')+chooser(n)+'<p>'+t('Use a link to one video. Each viewer needs permission to open it in Drive.','השתמשו בקישור לסרטון יחיד. נדרשת הרשאת צפייה בקובץ ב־Drive.')+'</p>'+btn('driveSave','add',t('Add video','הוספת סרטון')),'#driveURL')
 }
@@ -304,6 +305,12 @@ async function handle(action,trigger){
  case 'checkFeed':hideDialog();await checkCatalog(true);break;
  case 'files':case 'folder':channel=+$('#dest').value;queuedFile='';$('#pick').multiple=true;hideDialog(false);$(k==='files'?'#pick':'#folder').click();break;
  case 'match':queuedFile=editing;$('#pick').multiple=false;hideDialog(false);$('#pick').click();break;
+ case 'direct':directForm(+$('#dest').value);break;
+ case 'directSave':{
+  const url=$('#directURL').value.trim();let u;try{u=new URL(url)}catch(_){tell(t('Enter a valid video URL.','הזינו קישור תקין.'));return}
+  if(u.protocol!=='https:'||!(/\.mp4(?:$|[?#])/i.test(url)||/\.m4v(?:$|[?#])/i.test(url))){tell(t('Use a direct HTTPS MP4 or M4V link.','יש להשתמש בקישור HTTPS ישיר ל־MP4 או M4V.'));return}
+  const v={title:$('#videoTitle').value.trim()||t('MP4 video','סרטון MP4'),channel:+$('#dest').value,id:newId(),mp4:url,added:Date.now()};
+  data.items.push(v);await save({add:v});channel=v.channel;selected=v.id;hideDialog(false);gotoTab('all');break}
  case 'drive':driveForm(+$('#dest').value);break;
  case 'driveSave':{
   const url=$('#driveURL').value.trim(),d=driveId(url);if(!d){tell(t('Paste a Google Drive video link.','הדביקו קישור לסרטון ב־Google Drive.'));return}
@@ -381,7 +388,7 @@ document.addEventListener('keydown',e=>{
  let k=e.key||'',act=document.activeElement,typing=act.matches('input,textarea');
  if(screen==='pin'&&(/^\d$/.test(k)||k==='Backspace')){e.preventDefault();pinDigit(k==='Backspace'?'⌫':k);return}
  if(k==='Escape'||k==='BrowserBack'||e.keyCode===10009||(!typing&&k==='Backspace')||e.keyCode===461){if(back())e.preventDefault();else if(e.keyCode===10009){if(location.search.includes('orbitTV=1'))history.back();else if(window.tizen)window.tizen.application.getCurrentApplication().exit()}return}
- if(k==='Enter'&&typing){const cmd={rename:'applyName',drive:'driveSave',edit:'applyEdit',publish:'prepare'}[screen];if(cmd){e.preventDefault();handle(cmd)}else if(screen==='search'){e.preventDefault();focusOn($('#results button'))}return}
+ if(k==='Enter'&&typing){const cmd={rename:'applyName',drive:'driveSave',edit:'applyEdit',publish:'prepare',direct:'directSave'}[screen];if(cmd){e.preventDefault();handle(cmd)}else if(screen==='search'){e.preventDefault();focusOn($('#results button'))}return}
  if(typing&&(k==='ArrowRight'||k==='ArrowLeft'||k===' '))return;
  if(act.tagName==='SELECT'&&!['ArrowLeft','ArrowRight'].includes(k))return;
  if(!screen&&!playing&&!typing&&String(k).toLowerCase()==='l'){e.preventDefault();handle('language');return}
