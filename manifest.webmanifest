@@ -1,0 +1,1 @@
+{"name":"Orbit TV","short_name":"Orbit TV","description":"English and Hebrew television guide for your own video library","display":"fullscreen","orientation":"landscape","start_url":"./","scope":"./","background_color":"#070709","theme_color":"#070709","icons":[{"src":"icon.svg","type":"image/svg+xml","sizes":"any"},{"src":"app.png","type":"image/png","sizes":"512x512"}]}

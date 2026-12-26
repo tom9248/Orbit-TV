@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#070709"><title>Orbit TV</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="classic.css"><link rel="icon" type="image/svg+xml" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"></head>
+<body>
+<main id="home">
+  <header>
+    <button id="brand" data-do="home" aria-label="Orbit TV"><img src="icon.svg" alt="">Orbit<span>TV</span></button>
+    <div id="top"></div>
+  </header>
+  <section id="hero"><div id="art"></div><div id="details"></div></section>
+  <nav id="nav"><div id="tabs"></div><div id="views"></div></nav>
+  <div id="shelf"></div>
+</main>
+<aside id="rail"></aside>
+<div id="dialog" hidden><section role="dialog" aria-modal="true" aria-labelledby="heading" id="box"></section></div>
+<section id="player" hidden></section>
+<input type="file" id="pick" accept="video/mp4,video/webm,video/x-m4v,.mp4,.m4v,.webm" multiple hidden>
+<input type="file" id="folder" webkitdirectory multiple hidden>
+<div id="toast" role="status" hidden></div>
+<script src="ui.js"></script><script src="classic.js"></script><script src="app.js"></script></body></html>

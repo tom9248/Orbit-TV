@@ -1,0 +1,369 @@
+'use strict';
+// Orbit TV. A standalone guide and an optional same-origin home library.
+const isTV=document.documentElement.hasAttribute('data-tv');
+const server=document.documentElement.hasAttribute('data-home-server');
+const stateKey='orbit.guide.v2';
+function loadStore(key,def){try{return JSON.parse(localStorage.getItem(key))||def}catch(_){return def}}
+function storeData(key,v){try{localStorage.setItem(key,JSON.stringify(v));return true}catch(_){return false}}
+let prefs=loadStore('orbit.settings.2',{lang:'en',list:false,auto:true});
+let data=server?{items:[],names:{}}:loadStore(stateKey,{items:[{...original}],names:{}});
+let tab='all',channel=2,selected=original.id,lastFocus,screen='',editing='',playing='',db=null,queuedFile='',seeking=false,pending=0,revision=-1,paired=false;
+let msgTimer,toolsTimer,remoteAddress='',pendingChanges=Promise.resolve(),lastRefresh=0;
+const urls=new Map(), covers=new Map(), invalidCovers=new Set(),temporary=new Set();
+const rtl=()=>prefs.lang==='he',t=(en,he)=>rtl()?he:en;
+const C=n=>data.names[n]||categories[n][rtl()?1:0],ch=n=>t('Channel ','ערוץ ')+pad(n+1);
+const item=id=>data.items.find(v=>v.id===id),channelItems=n=>data.items.filter(v=>v.channel===n);
+const name=v=>rtl()&&v.heTitle?v.heTitle:v.title;
+const favTitle=v=>v.favorite?t('Remove from favorites','הסרה מהמועדפים'):t('Add to favorites','הוספה למועדפים');
+const src=v=>v.path||urls.get(v.id);
+const matchFile=f=>f.name===original.filename||/(?:gumball|גאמבול|גמבול).*(?:s0?1[.\s_-]*e0?1|(?:עונה|season)\s*0?1\D+(?:פרק|episode)\s*0?1)(?:\D|$)/i.test(f.name);
+function photo(v){if(!v)return '';if(v.id===original.id)return 'media/young.webp';if(covers.has(v.id))return covers.get(v.id);if(v.drive&&!invalidCovers.has(v.id))return 'https://drive.google.com/thumbnail?id='+v.drive+'&sz=w1200'+(v.resource?'&resourcekey='+encodeURIComponent(v.resource):'');return ''}
+function playPos(v){return v.pos>0&&(!v.duration||v.pos<v.duration-1)?v.pos:0}
+function prog(v){return v&&playPos(v)&&v.duration?'<span class="progress"><i style="width:'+Math.min(100,v.pos/v.duration*100)+'%"></i></span>':''}
+function tell(m){clearTimeout(msgTimer);$('#toast').textContent=m;$('#toast').hidden=false;msgTimer=setTimeout(()=>$('#toast').hidden=true,3900)}
+function titleFor(tabId){return ({all:t('All channels','כל הערוצים'),vod:'VOD',young:'VOD Young',fav:t('Favorites','מועדפים'),history:t('Continue watching','המשך צפייה'),recent:t('Recently added','נוספו לאחרונה')})[tabId]}
+const tabs=['all','vod','young','fav','history','recent'];
+function episodes(){let a=data.items.slice();if(tab==='fav')a=a.filter(x=>x.favorite);if(tab==='young')a=a.filter(x=>x.channel===2);if(tab==='history')a=a.filter(x=>x.viewed&&!x.ended).sort((a,b)=>b.viewed-a.viewed);if(tab==='recent')a.sort((a,b)=>b.added-a.added);return a}
+function current(){let v=item(selected);return v&&v.channel===channel?v:channelItems(channel)[0]}
+function meta(v){let a=[];if(v.season)a.push(t('Season ','עונה ')+v.season);if(v.episode)a.push(t('Episode ','פרק ')+v.episode);if(v.duration||v.id===original.id)a.push(timecode(v.duration||1347));if(!src(v)&&v.drive)a.push('Google Drive');else a.push(server?t('Home library','ספרייה ביתית'):t('On this device','במכשיר זה'));return a}
+function artFor(v){return photo(v)?'<img class="'+(v.id===original.id?'posterCut':'')+'" src="'+esc(photo(v))+'" data-art="'+esc(v.id)+'" alt="" referrerpolicy="no-referrer">':''}
+document.addEventListener('error',e=>{const el=e.target;if(el.dataset&&el.dataset.art){invalidCovers.add(el.dataset.art);el.remove()}},true);
+function tick(){const el=$('#clock');if(el)el.textContent=new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false})}
+function paint(){
+ document.body.classList.toggle('classic',classic());
+ const d=rtl()?'rtl':'ltr';document.documentElement.lang=prefs.lang;document.documentElement.dir=d;$('#details').dir=d;
+ let add=t('Add videos','הוספת סרטונים'),lang=t('עברית','English');
+ $('#top').innerHTML=button('add','add',add,'addTop',add)+button('language','globe',lang,'',lang,'id="lang"')+'<i class="sep"></i><time dir="ltr" id="clock"></time>';tick();
+ const rail=[['search','search',t('Search','חיפוש')],['all','tv',titleFor('all')],['vod','vod','VOD'],['fav','heart',titleFor('fav')],['history','clock',titleFor('history')],['sync','sync',t('TV sync','סנכרון טלוויזיה')],[],['full','full',t('Full screen','מסך מלא')],['settings','gear',t('Settings','הגדרות')]];
+ $('#rail').innerHTML=rail.map(([k,ic,n])=>!k?'<i></i>':button(k,ic,n,k===tab||(k==='vod'&&['young','recent'].includes(tab))?'active':'')).join('');
+ $('#tabs').innerHTML=tabs.map(k=>button(k,'',titleFor(k),k===tab?'active':'',titleFor(k),'aria-pressed="'+(k===tab)+'"')).join('');
+ $('#views').innerHTML=button('grid','grid',t('Grid','תצוגת רשת'),prefs.list?'':'active')+button('list','list',t('List','תצוגת רשימה'),prefs.list?'active':'');
+ if(classic()){$('#rail').innerHTML=classicRail();$('#tabs').innerHTML=classicNav()}
+ renderShelf();renderHero()
+}
+function renderHero(){
+ const v=current(),where=$('#details'), key=channel+':'+(v?v.id:'')+':'+photo(v);
+ if($('#art').dataset.key!==key){$('#art').dataset.key=key;$('#art').innerHTML='<div class="fallback">'+brand(channel)+'</div>'+artFor(v)}
+ if(classic()){classicHero(v);if(v&&src(v)&&!photo(v))loadCover(v);return}
+ let des=v?meta(v).map(a=>'<span class="'+(a==='Google Drive'?'drive':'')+'">'+(a==='Google Drive'?icon('drive'):'')+esc(a)+'</span>').join('<i class="dot"></i>'):esc(t('Choose videos from your device or Google Drive.','בחרו סרטונים מהמכשיר או מ־Google Drive.'));
+ const play=v&&playPos(v)?t('Resume','המשך צפייה'):t('Play','ניגון'),add=t('Add videos','הוספת סרטונים');
+ where.innerHTML='<div class="eyebrow">'+icon('tv')+'<span>'+esc(ch(channel))+'</span><i class="bar"></i><span class="secondary">'+esc(C(channel))+'</span></div><h1 dir="auto">'+esc(v?name(v):C(channel))+'</h1><div class="meta">'+des+'</div>'+
+ '<div class="act">'+(v?button('play','play',play,'primary',play)+button('heart','heart',favTitle(v),'roundBtn'+(v.favorite?' wish':''),'','aria-pressed="'+!!v.favorite+'"')+button('details','dots',t('Video details','פרטי סרטון'),'roundBtn'):button('add','add',add,'primary',add)+button('rename','pen',t('Rename channel','שינוי שם הערוץ'),'roundBtn'))+'</div>';
+ if(v&&src(v)&&!photo(v))loadCover(v);
+}
+function tile(v,n){
+ let vid=!!v,sel=vid?selected===v.id:channel===n, c=vid?v.channel:n;
+ let heading=vid?name(v):ch(n), sub=vid?(v.episode?t('Season ','עונה ')+v.season+' · '+t('Episode ','פרק ')+v.episode:C(v.channel)):C(n);
+ let key=vid?'video:'+v.id:'channel:'+n;
+ return '<button class="'+(vid?'vcard':'channel')+(sel?' selected':'')+'" data-do="'+esc(key)+'" aria-pressed="'+sel+'"><span class="plate">'+(classic()?classicBrand(c):brand(c))+(vid?artFor(v):'')+(vid&&v.favorite?'<span class="heartTag">'+icon('heart')+'</span>':'')+prog(vid?v:channelItems(c)[0])+'</span><span class="caption"><strong dir="auto">'+esc(heading)+'</strong><span dir="auto">'+esc(sub)+'</span></span></button>'
+}
+function renderShelf(){
+ let a=episodes();
+ if(tab!=='all'&&!groupIds[tab]&&a.length&&!a.some(v=>v.id===selected)){selected=a[0].id;channel=a[0].channel}
+ if(tab==='young'&&!a.length){channel=2;selected=''}
+ const ids=groupIds[tab]||categories.map((_,i)=>i);
+ if(groupIds[tab]&&!ids.includes(channel)){channel=ids[0];selected=(channelItems(channel)[0]||{}).id||''}
+ let h=tab==='all'||groupIds[tab]?ids.map(i=>tile(null,i)).join(''):a.map(v=>tile(v)).join('');
+ let hint=tab==='fav'?t('Select the heart on a video to save it here.','סמנו לב ליד סרטון כדי לשמור אותו כאן.'):tab==='history'?t('Videos you start will appear here.','סרטונים שהתחלתם לצפות בהם יופיעו כאן.'):t('Add your first video to this collection.','הוסיפו את הסרטון הראשון לאוסף הזה.');
+ $('#shelf').innerHTML=h?'<div class="sgrid'+(prefs.list?' asList':'')+'">'+h+'</div>':'<div class="empty"><h2>'+esc(titleFor(tab))+'</h2><p>'+hint+'</p>'+btn('add','add',t('Add videos','הוספת סרטונים'))+'</div>';
+}
+function choose(el){
+ if(!el||!el.dataset.do)return;
+ const [act,key]=el.dataset.do.split(':');
+ if(act!=='channel'&&act!=='video')return;
+ let v=act==='video'?item(key):channelItems(+key)[0];channel=act==='channel'?+key:v.channel;selected=v?v.id:'';
+ $$('.sgrid .selected').forEach(e=>{e.classList.remove('selected');e.setAttribute('aria-pressed','false')});el.classList.add('selected');el.setAttribute('aria-pressed','true');renderHero()
+}
+function findAct(act,scope=document){return Array.from(scope.querySelectorAll('[data-do]')).find(x=>x.dataset.do===act&&x.offsetWidth)}
+function focusOn(el){if(el){el.focus({preventScroll:true});el.scrollIntoView({block:'nearest',inline:'nearest'})}}
+function restore(k){focusOn(findAct(k)||$('.sgrid .selected')||$('#tabs .active'))}
+function gotoTab(k,keep){tab=k;paint();if(keep)focusOn(findAct(k,$('#tabs')));else focusOn($('.sgrid .selected')||$('#tabs .active'));window.scrollTo(0,0)}
+function btn(id,ic,title,classes='btn primary'){return button(id,ic,title,classes,title)}
+function opt(id,ic,title,desc='',extra=''){return '<button class="opt '+extra+'" data-do="'+esc(id)+'">'+(ic?icon(ic):'')+'<span><strong>'+esc(title)+'</strong>'+(desc?'<small>'+esc(desc)+'</small>':'')+'</span></button>'}
+function linkBtn(url,title){return '<a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+icon('link')+'<span>'+esc(title)+'</span></a>'}
+function dialog(k,title,body,first){
+ if(!screen)lastFocus=document.activeElement.dataset.do;
+ screen=k;$('#dialog').hidden=false;document.body.classList.add('freeze');
+ $('#box').innerHTML='<div class="line"><h2 id="heading">'+esc(title)+'</h2>'+button('dismiss','close',t('Close','סגירה'),'roundBtn')+'</div>'+body;
+ $('#box').scrollTop=0;focusOn(first?$('#box '+first):$('#box .opt, #box input, #box .btn')||$('#box button'))
+}
+function hideDialog(focus=true){if(screen==='pin'&&!paired)return;screen='';$('#dialog').hidden=true;$('#box').innerHTML='';if(!playing)document.body.classList.remove('freeze');if(focus)restore(lastFocus)}
+function chooser(n){return '<label>'+t('Channel','ערוץ')+'<select id="dest">'+categories.map((_,i)=>'<option value="'+i+'" '+(i===n?'selected':'')+'>'+esc(ch(i)+' · '+C(i))+'</option>').join('')+'</select></label>'}
+function formField(label,id,val='',placeholder=''){return '<label>'+esc(label)+'<input type="text" dir="auto" id="'+id+'" value="'+esc(val)+'" placeholder="'+esc(placeholder)+'" maxlength="'+(id==='driveURL'?550:150)+'" autocomplete="off"></label>'}
+function row(v){return '<div class="entry">'+opt('watch:'+v.id,v.drive&&!src(v)?'drive':'play',name(v),C(v.channel)+(v.episode?' · S'+v.season+' E'+v.episode:''))+button('info:'+v.id,'dots',t('Video details','פרטי סרטון'),'roundBtn')+'</div>'}
+function collection(n){
+ const videos=channelItems(n);if(videos.length===1){details(videos[0]);return}if(!videos.length){openAdd(n);return}
+ dialog('collection',C(n),'<div class="stack">'+videos.map(row).join('')+'</div><div class="row">'+btn('add','add',t('Add videos','הוספת סרטונים'))+btn('rename','pen',t('Rename','שינוי שם'),'btn')+'</div>')
+}
+function openAdd(n=channel){
+ let content=chooser(n)+'<div class="stack">'+opt('drive','drive',t('Google Drive link','קישור מ־Google Drive'),t('Paste a video sharing link','הדבקת קישור לשיתוף סרטון'));
+ if(!server&&!isTV)content+=opt('files','file',t('MP4 files','קובצי MP4'),t('Choose one or more videos on this device','בחירת סרטון אחד או יותר מהמכשיר'))+opt('folder','folder',t('Video folder','תיקיית סרטונים'),t('Include videos from subfolders','כולל סרטונים מתיקיות משנה'));
+ else if(server)content+=opt('refresh','refresh',t('Scan PC folder','סריקת תיקייה במחשב'),t('Use the folder selected on your PC','השתמשו בתיקייה שנבחרה במחשב'));
+ content+='</div><p>'+(isTV&&!server?t('For local videos, connect your PC in TV sync.','לצפייה בסרטונים מקומיים, חברו את המחשב בסנכרון טלוויזיה.'):t(server?'The PC library is shared with paired devices.':'Device imports stay in this browser. For synchronized viewing, use TV sync.',''+(server?'ספריית המחשב משותפת עם מכשירים מקושרים.':'ייבוא מקומי נשמר בדפדפן הזה. לצפייה מסונכרנת בחרו בסנכרון טלוויזיה.')))+'</p>';
+ dialog('add',t('Add videos','הוספת סרטונים'),content)
+}
+function driveForm(n){
+ dialog('drive',t('Add from Google Drive','הוספה מ־Google Drive'),formField(t('Video link','קישור לסרטון'),'driveURL','','https://drive.google.com/file/d/…')+formField(t('Title','שם הסרטון'),'videoTitle')+chooser(n)+'<p>'+t('Use a link to one video. Each viewer needs permission to open it in Drive.','השתמשו בקישור לסרטון יחיד. נדרשת הרשאת צפייה בקובץ ב־Drive.')+'</p>'+btn('driveSave','add',t('Add video','הוספת סרטון')),'#driveURL')
+}
+function details(v){
+ if(!v)return;editing=v.id;
+ let cover=photo(v),m=meta(v).join(' · '),body='<div class="videoInfo">'+(cover?'<img src="'+esc(cover)+'" data-art="'+v.id+'" alt="">':'')+'<div><h3 dir="auto">'+esc(name(v))+'</h3><p>'+esc(C(v.channel))+'<br>'+esc(m)+'</p><div class="act">'+btn('watch:'+v.id,'play',t('Play','ניגון'))+button('like:'+v.id,'heart',favTitle(v),'roundBtn'+(v.favorite?' wish':''))+'</div></div></div>';
+ body+='<div class="stack">'+opt('edit','pen',t('Edit details','עריכת פרטים'));
+ if(v.drive){if(!server&&!isTV)body+=opt('match','file',t('Link local MP4','קישור לקובץ MP4 מקומי'),t('Use a copy on this device for resume and seeking.','הפעלת עותק מקומי עם אפשרות להמשיך מאותה נקודה.'))}
+ if(!server||!v.path)body+=opt('confirm','trash',t('Remove from guide','הסרה מהמדריך'),'','danger');
+ dialog('details',t('Video details','פרטי סרטון'),body+'</div>','.primary')
+}
+function searchBox(){
+ dialog('search',t('Search','חיפוש'),'<input id="query" dir="auto" aria-label="'+t('Search','חיפוש')+'" placeholder="'+t('Search videos and channels','חיפוש סרטונים וערוצים')+'"><div class="stack" style="margin-top:1em" id="results"></div>','#query');updateSearch()
+}
+function updateSearch(){
+ const q=$('#query').value.toLowerCase().trim(), includes=a=>String(a||'').toLowerCase().includes(q);
+ const a=data.items.filter(v=>[v.title,v.heTitle,v.filename,C(v.channel)].some(includes)).map(row);
+ if(q)categories.forEach((c,i)=>{if([...c,C(i),ch(i)].some(includes))a.push(opt('go:'+i,'tv',C(i),ch(i)))});
+ $('#results').innerHTML=a.join('')||'<p>'+t('No matching videos or channels.','לא נמצאו סרטונים או ערוצים מתאימים.')+'</p>'
+}
+function settings(){
+ dialog('settings',t('Settings','הגדרות'),'<div class="stack">'+opt('skin','grid',classic()?t('Switch to Cinema layout','מעבר לתצוגת קולנוע'):t('Switch to Guide layout','מעבר לתצוגת מדריך'),t('Choose how Orbit TV shows your library.','בחירת תצוגה לספרייה שלכם ב־Orbit TV.'))+opt('language','globe',t('Language','שפה'),t('Switch to Hebrew · עברית','מעבר לאנגלית · English'))+opt('autoplay','next',t('Play next local video','ניגון הסרטון המקומי הבא'),prefs.auto?t('On','פעיל'):t('Off','כבוי'))+opt('rename','pen',t('Rename this channel','שינוי שם הערוץ'),C(channel))+opt('sync','sync',t('TV sync','סנכרון טלוויזיה'))+opt('full','full',t('Full screen','מסך מלא'))+'</div><p>'+t('Use the arrow keys and Enter to browse. Press Back or Esc to return.','עברו עם מקשי החצים ואשרו עם Enter. לחזרה לחצו על Back או Esc.')+'</p>')
+}
+function syncBox(){
+ let body=server?'<p>'+t('Your PC shares video links, favorites and local MP4 watch positions with paired devices. Keep its library window open.','המחשב מסנכרן קישורים, מועדפים ומיקום צפייה בקובצי MP4 מקומיים במכשירים מקושרים. השאירו את חלון הספרייה במחשב פתוח.')+'</p><p dir="ltr">'+esc(remoteAddress)+'</p><div class="stack">'+opt('refresh','refresh',t('Refresh library','רענון הספרייה'))+opt('disconnect','close',t('Unpair this device','ניתוק מכשיר זה'))+'</div>':
+ '<p>'+t('For TV sync, use the Orbit TV Home kit on the PC with your MP4s.','לסנכרון עם הטלוויזיה, הפעילו את Orbit TV Home במחשב עם קובצי ה־MP4.')+'</p><p>'+t('1. Run Start Orbit TV.cmd and choose a folder. A synced Google Drive folder works too.','1. הפעילו את Start Orbit TV.cmd ובחרו תיקייה. אפשר לבחור גם תיקיית Google Drive מסונכרנת.')+'</p><p>'+t('2. On the same Wi-Fi, open the address on your TV and enter the PIN shown on the PC.','2. באותה רשת Wi-Fi, פתחו את הכתובת בטלוויזיה והקלידו את הקוד המוצג במחשב.')+'</p><p>'+t('3. Use the PC guide on both devices. This browser’s private imports stay here.','3. השתמשו במדריך של המחשב בשני המכשירים. קבצים שייבאתם לדפדפן זה נשארים כאן.')+'</p><div class="row">'+linkBtn('http://127.0.0.1:8790/',t('Open running PC guide','פתיחת המדריך במחשב'))+'</div>';
+ if(isTV&&!server)body='<p>'+t('Enter your PC address to use a shared library on the same Wi-Fi. Start Orbit TV Home on the PC first.', 'הפעילו את Orbit TV Home במחשב והזינו את כתובתו כדי להתחבר דרך אותה רשת ביתית.')+'</p><div class="stack">'+opt('connect','sync',t('Connect to PC','חיבור למחשב'))+'</div>';
+ dialog('sync',t('TV sync','סנכרון טלוויזיה'),body+'<p>'+t('Google Drive controls its own player. Use the local MP4 to sync playback position.','הנגן של Google Drive פועל בנפרד. לסנכרון מיקום הצפייה השתמשו ב־MP4 מקומי.')+'</p>')
+}
+
+// Keep local files in IndexedDB. The PC version streams directly from the selected directory.
+async function openDb(){
+ try{db=await new Promise((ok,no)=>{const r=indexedDB.open('OrbitMedia2',1);r.onupgradeneeded=()=>r.result.createObjectStore('media');r.onsuccess=()=>ok(r.result);r.onerror=no;r.onblocked=no})}catch(_){db=null}
+}
+function dbOp(id,blob){
+ return new Promise((ok,no)=>{
+  if(!db){no();return}const read=blob===undefined,tx=db.transaction('media',read?'readonly':'readwrite'),s=tx.objectStore('media'),op=read?s.get(id):(blob===null?s.delete(id):s.put(blob,id));
+  tx.oncomplete=()=>ok(op.result);tx.onabort=tx.onerror=no
+ })
+}
+function attach(id,file){if(urls.has(id))URL.revokeObjectURL(urls.get(id));urls.set(id,URL.createObjectURL(file));covers.delete(id)}
+function newId(){return 'v'+Date.now().toString(36)+Math.random().toString(36).slice(2,11)}
+async function addFiles(files,n,target){
+ if(server)return;
+ let valid=[...files].filter(f=>/\.(mp4|m4v|webm)$/i.test(f.name));if(!valid.length)return tell(t('Choose an MP4 video.','בחרו קובץ MP4.'));
+ let first=null,session=false;
+ for(const f of valid){
+  let v=item(target)||(matchFile(f)&&item(original.id))||data.items.find(x=>x.filename===f.name&&x.bytes===f.size&&x.channel===n);
+  if(!v){v={id:newId(),title:f.name.replace(/\.[^.]+$/,'').replace(/_/g,' '),channel:n,added:Date.now()};data.items.push(v)}
+  if(!first)first=v;
+  v.filename=f.name;v.bytes=f.size;v.local=true;attach(v.id,f);
+  if(!server)try{await dbOp(v.id,f);temporary.delete(v.id)}catch(_){temporary.add(v.id);session=true}
+  if(target)break
+ }
+ if(first){tab='all';selected=first.id;channel=first.channel;saveLocal();paint();restore('channel:'+channel)}
+ tell(session?t('Browser storage is full or unavailable. Keep this tab open to play these files.','אחסון הדפדפן מלא או לא זמין. השאירו לשונית זו פתוחה לצפייה.'):t('Added to ','נוסף אל ')+C(channel))
+}
+const extracting=new Set();
+function loadCover(v){
+ if(extracting.has(v.id)||!src(v)||photo(v))return;
+ extracting.add(v.id);let a=document.createElement('video');a.muted=true;a.playsInline=true;a.preload='metadata';
+ let timer=setTimeout(end,15000);
+ function end(){clearTimeout(timer);a.onloadedmetadata=a.onerror=a.onseeked=null;a.removeAttribute('src');a.load()}
+ a.onloadedmetadata=()=>{if(isFinite(a.duration)&&a.duration>0){v.duration=a.duration;a.currentTime=Math.min(16,a.duration*.17)}else end()};
+ a.onseeked=()=>{try{let c=document.createElement('canvas');c.width=880;c.height=Math.max(1,Math.min(1320,Math.round(c.width*a.videoHeight/a.videoWidth)));c.getContext('2d').drawImage(a,0,0,c.width,c.height);covers.set(v.id,c.toDataURL('image/jpeg',.8));if(current()===v&&!playing&&!screen)renderHero();const slot=findAct('video:'+v.id);if(slot&&!slot.querySelector('img'))slot.querySelector('.plate').insertAdjacentHTML('beforeend',artFor(v))}catch(_){}end()};a.onerror=end;a.src=src(v)
+}
+function saveLocal(){
+ if(server)return;
+ const items=data.items.filter(v=>!temporary.has(v.id)||v.drive).map(v=>temporary.has(v.id)?{...v,local:false}:v);
+ if(!storeData(stateKey,{items,names:data.names}))tell(t('This browser cannot save changes.','הדפדפן אינו יכול לשמור שינויים.'))
+}
+async function request(path,body){
+ const r=await fetch('/api/'+path,{cache:'no-store',method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+ if(r.status===401){paired=false;if(playing)closePlayer(false);if(screen!=='pin')pinDialog();throw new Error('pair')}
+ if(!r.ok)throw new Error(String(r.status));return r.json()
+}
+async function refresh(force=false){
+ if(!server||(!force&&(pending||screen||playing)))return;
+ try{const seq=++lastRefresh;const next=await request('list?rev='+(force?-1:revision));if(seq!==lastRefresh||(!force&&(pending||playing||screen||!next.items)))return;
+  if(!next.items)return;
+  const key=document.activeElement.dataset.do;paired=true;revision=next.rev;data=next;remoteAddress=next.address;
+  if(screen==='pin'){location.reload();return}
+  paint();if(key&&findAct(key))focusOn(findAct(key));else if(!screen)focusOn($('.sgrid .selected')||$('#tabs .active'))
+ }catch(e){if(e.message!=='pair'&&force)tell(t('Cannot reach the PC library.','אין חיבור לספריית המחשב.'))}
+}
+function save(change){
+ if(!server){saveLocal();return Promise.resolve()}
+ pending++;lastRefresh++;
+ pendingChanges=pendingChanges.then(()=>request('change',change)).then(()=>{revision=-1}).catch(e=>{if(e.message!=='pair')tell(t('Sync failed. Check the PC connection.','הסנכרון נכשל. בדקו את החיבור למחשב.'))}).finally(()=>pending--);
+ return pendingChanges
+}
+function change(v,fields){Object.assign(v,fields);return save({id:v.id,fields})}
+function pinDialog(){
+ let nums=['1','2','3','4','5','6','7','8','9','⌫','0','OK'];
+ dialog('pin',t('Pair with your PC','חיבור למחשב'),'<p>'+t('Enter the six digits shown by Orbit TV Home.','הקלידו את שש הספרות המוצגות במחשב.')+'</p><div id="code">––––––</div><div class="numPad" dir="ltr">'+nums.map(x=>btn('pin:'+x,null,x,'digit')).join('')+'</div>','.digit');
+ $('#box .roundBtn').hidden=true;$('#code').dataset.val=''
+}
+async function pinDigit(x){
+ const el=$('#code');if(!el)return;let pin=el.dataset.val||'';
+ if(x==='⌫')pin=pin.slice(0,-1);else if(/^\d$/.test(x))pin=(pin+x).slice(0,6);
+ el.dataset.val=pin;el.textContent=pin.padEnd(6,'–');
+ if(pin.length===6&&!el.busy){el.busy=true;try{await request('pair',{pin});await refresh(true)}catch(e){el.dataset.val='';el.textContent='––––––';tell(e.message==='429'?t('Wait a minute, then try again.','המתינו דקה ונסו שוב.'):t('Check the PIN on the PC.','בדקו את הקוד במחשב.'))}el.busy=false}
+}
+let lastSent=0,playSession=0;
+function remember(ended=false){
+ let v=item(playing),p=$('#localVideo');
+ if(!v||!p||!isFinite(p.duration)||p.duration<=0)return;
+ let pos=ended?0:p.currentTime;if(!ended&&pos<.2)return;
+ change(v,{pos,duration:p.duration,ended,viewed:Date.now()});lastSent=Date.now()
+}
+function closePlayer(record=true){
+ if(!playing)return;
+ if(record)remember();
+ let p=$('#localVideo');playing='';playSession++;clearTimeout(toolsTimer);
+ if(p){p.onpause=p.onended=p.ontimeupdate=p.onerror=null;p.pause();p.removeAttribute('src');p.load()}
+ $('#player').innerHTML='';$('#player').className='';$('#player').hidden=true;document.body.classList.remove('freeze');paint();restore(tab==='all'?'channel:'+channel:'video:'+selected)
+}
+function showTools(){const box=$('#player');box.classList.remove('theater');clearTimeout(toolsTimer);const p=$('#localVideo');if(p&&!p.paused)toolsTimer=setTimeout(()=>{if(!p.paused&&!$('#player .toolbar').contains(document.activeElement))box.classList.add('theater')},3400)}
+function playVideo(v){
+ if(!v)return;if(playing)closePlayer();if(screen)hideDialog(false);
+ selected=v.id;channel=v.channel;const source=src(v);
+ if(!source&&!v.drive){queuedFile=v.id;$('#pick').multiple=false;$('#pick').click();return}
+ playing=v.id;const seq=++playSession;change(v,{viewed:Date.now(),ended:false});
+ const box=$('#player');box.hidden=false;document.body.classList.add('freeze');
+ const q=channelItems(channel),more=q.length>1;
+ box.innerHTML='<div class="toolbar">'+button('back','close',t('Back to guide','חזרה למדריך'),'roundBtn')+'<b dir="auto">'+esc(name(v))+'</b>'+
+ (more?button('next','next',t('Next video','הסרטון הבא'),'roundBtn'):'')+button('playerHeart','heart',favTitle(v),'roundBtn'+(v.favorite?' wish':''))+button('full','full',t('Full screen','מסך מלא'),'roundBtn')+'</div>';
+ if(source){
+  const p=document.createElement('video');p.controls=true;p.autoplay=true;p.playsInline=true;p.id='localVideo';p.tabIndex=0;
+  p.onloadedmetadata=()=>{if(playPos(v)>0&&v.pos<p.duration-1)p.currentTime=v.pos};
+  p.ontimeupdate=()=>{if(!p.paused&&Date.now()-lastSent>5000)remember()};
+  p.onplay=showTools;p.onpause=()=>{if(!p.ended)remember();showTools()};
+  p.onended=()=>{remember(true);let n=q[q.indexOf(v)+1];closePlayer(false);if(n&&prefs.auto&&src(n))playVideo(n)};
+  p.onerror=()=>{if(seq!==playSession)return;closePlayer(false);tell(t('This device could not play that file. Check the connection or video format.','לא ניתן לנגן את הקובץ. בדקו את החיבור או את פורמט הסרטון.'))};
+  box.appendChild(p);p.src=source;p.focus();p.play().catch(()=>{if(seq===playSession)showTools()})
+ }else{
+  const f=document.createElement('iframe');f.setAttribute('allow','autoplay; fullscreen; encrypted-media; picture-in-picture');f.title=name(v);f.allowFullscreen=true;f.src='https://drive.google.com/file/d/'+v.drive+'/preview'+(v.resource?'?resourcekey='+encodeURIComponent(v.resource):'');box.appendChild(f);f.focus()
+ }
+}
+function toggleFull(){
+ try{const x=document.fullscreenElement||document.webkitFullscreenElement;
+  const p=x?(document.exitFullscreen||document.webkitExitFullscreen).call(document):(document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen).call(document.documentElement);
+  if(p&&p.catch)p.catch(()=>tell(t('Full screen is unavailable in this window.','אין תמיכה במסך מלא בחלון זה.')))
+ }catch(_){tell(t('Use your device’s full-screen control.','השתמשו באפשרות המסך המלא במכשיר.'))}
+}
+async function handle(action,trigger){
+ const [k,id]=action.split(':');if(screen==='pin'&&k!=='pin')return;
+ if(tabs.includes(k)||groupIds[k]){gotoTab(k,trigger&&trigger.parentElement.id==='tabs');return}
+ switch(k){
+ case 'pin':return pinDigit(id);
+ case 'openChannel':collection(channel);break;
+ case 'mode':prefs.list=!prefs.list;storeData('orbit.settings.2',prefs);paint();restore('mode');break;
+ case 'skin':prefs.skin=classic()?'orbit':'guide';prefs.list=false;storeData('orbit.settings.2',prefs);hideDialog(false);gotoTab('all');break;
+ case 'home':channel=2;selected=(channelItems(2)[0]||{}).id||'';gotoTab('all');break;
+ case 'language':{const settingsOpen=screen==='settings';prefs.lang=rtl()?'en':'he';storeData('orbit.settings.2',prefs);paint();if(settingsOpen)settings();else restore('language');break}
+ case 'grid':case 'list':prefs.list=k==='list';storeData('orbit.settings.2',prefs);paint();restore(k);break;
+ case 'channel':choose(trigger);collection(+id);break;
+ case 'go':hideDialog(false);channel=+id;selected=(channelItems(channel)[0]||{}).id||'';gotoTab('all');break;
+ case 'video':choose(trigger);details(item(id));break;
+ case 'add':openAdd();break;
+ case 'files':case 'folder':channel=+$('#dest').value;queuedFile='';$('#pick').multiple=true;hideDialog(false);$(k==='files'?'#pick':'#folder').click();break;
+ case 'match':queuedFile=editing;$('#pick').multiple=false;hideDialog(false);$('#pick').click();break;
+ case 'drive':driveForm(+$('#dest').value);break;
+ case 'driveSave':{
+  const url=$('#driveURL').value.trim(),d=driveId(url);if(!d){tell(t('Paste a Google Drive video link.','הדביקו קישור לסרטון ב־Google Drive.'));return}
+  const clone=data.items.find(v=>v.drive===d);if(clone){details(clone);return}
+  const title=$('#videoTitle').value.trim()||t('Drive video ','סרטון Drive ')+(data.items.length+1);
+  const v={title,channel:+$('#dest').value,id:newId(),drive:d,resource:new URL(url).searchParams.get('resourcekey')||'',added:Date.now()};
+  if(d===original.drive)Object.assign(v,original);data.items.push(v);await save({add:v});channel=v.channel;selected=v.id;hideDialog(false);gotoTab('all');break}
+ case 'play':playVideo(current());break;
+ case 'watch':playVideo(item(id));break;
+ case 'playerHeart':case 'heart':case 'like':{
+  const v=k==='like'?item(id):k==='playerHeart'?item(playing):current();if(!v)break;change(v,{favorite:!v.favorite});
+  if(k==='playerHeart'){trigger.classList.toggle('wish',!!v.favorite);trigger.setAttribute('aria-label',favTitle(v));trigger.title=favTitle(v)}else{paint();if(k==='like')details(v);else restore('heart')}
+  tell(v.favorite?t('Saved to favorites','נוסף למועדפים'):t('Removed from favorites','הוסר מהמועדפים'));break}
+ case 'details':details(current());break;
+ case 'info':details(item(id));break;
+ case 'settings':settings();break;
+ case 'autoplay':prefs.auto=!prefs.auto;storeData('orbit.settings.2',prefs);settings();focusOn(findAct('autoplay'));break;
+ case 'rename':dialog('rename',t('Rename channel','שינוי שם הערוץ'),formField(ch(channel),'renameInput',C(channel))+btn('applyName','check',t('Save','שמירה')),'#renameInput');break;
+ case 'applyName':{let s=$('#renameInput').value.trim().slice(0,40);data.names[channel]=s;save({rename:channel,name:s});paint();hideDialog();break}
+ case 'edit':{let v=item(editing);dialog('edit',t('Edit details','עריכת פרטים'),formField(t('Title','שם באנגלית'),'titleEn',v.title)+formField(t('Hebrew title','שם בעברית'),'titleHe',v.heTitle)+chooser(v.channel)+btn('applyEdit','check',t('Save','שמירה')),'#titleEn');break}
+ case 'applyEdit':{let v=item(editing);channel=+$('#dest').value;selected=v.id;change(v,{channel,title:$('#titleEn').value.trim()||v.title,heTitle:$('#titleHe').value.trim()});hideDialog(false);gotoTab('all');break}
+ case 'confirm':dialog('confirm',t('Remove from guide?','להסיר מהמדריך?'),'<p>'+t('The original file stays on the computer or in Drive.','הקובץ המקורי נשאר במחשב או ב־Drive.')+'</p><div class="row">'+btn('dismiss',null,t('Cancel','ביטול'),'btn')+btn('remove','trash',t('Remove','הסרה'))+'</div>');break;
+ case 'remove':{let id=editing;data.items=data.items.filter(v=>v.id!==id);if(urls.has(id)){URL.revokeObjectURL(urls.get(id));urls.delete(id)}if(!server)dbOp(id,null).catch(()=>{});save({remove:id});hideDialog(false);gotoTab('all');break}
+ case 'sync':syncBox();break;
+ case 'connect':location.href='connect.html';break;
+ case 'refresh':hideDialog(false);await refresh(true);break;
+ case 'disconnect':await request('logout',{});if(location.search.includes('orbitTV=1'))history.back();else location.reload();break;
+ case 'full':if(screen)hideDialog();toggleFull();break;
+ case 'back':closePlayer();break;
+ case 'next':{let q=channelItems(channel),v=q[(q.findIndex(x=>x.id===playing)+1)%q.length];playVideo(v);break}
+ case 'search':searchBox();break;
+ case 'dismiss':hideDialog();break
+ }
+}
+
+
+function back(){
+ if(screen){if(screen==='pin')return false;hideDialog();return true}
+ if(playing){closePlayer();return true}
+ if(tab!=='all'){gotoTab('all');return true}
+ return false
+}
+function spatial(key){
+ const root=screen?$('#box'):playing?$('#player'):document,active=document.activeElement;
+ let nodes=Array.from(root.querySelectorAll('button,a,input,select,video,iframe')).filter(x=>x.offsetWidth&&x.offsetHeight&&!x.disabled);
+ if(!nodes.includes(active)){focusOn(nodes.find(x=>x.classList.contains('selected'))||nodes[0]);return}
+ const h=key==='ArrowRight'||key==='ArrowLeft',sign=key==='ArrowRight'||key==='ArrowDown'?1:-1;
+ const a=active.getBoundingClientRect(),ax=a.left+a.width/2,ay=a.top+a.height/2;
+ let best=null,bestScore=1e8;
+ for(const b of nodes){if(b===active)continue;const r=b.getBoundingClientRect(),x=r.left+r.width/2-ax,y=r.top+r.height/2-ay;
+  let forward=(h?x:y)*sign;if(forward<5)continue;
+  const cross=h?Math.abs(y):Math.abs(x);
+  let score=forward+cross*2.7;
+  if(h&&active.closest('.sgrid')&&b.closest('.sgrid')&&cross>10)continue;
+  if(!h&&active.closest('.sgrid')&&b.closest('.sgrid')&&cross>10)score+=1000;
+  if(!h&&active.closest('#rail')&&!b.closest('#rail'))continue;
+  if(score<bestScore){bestScore=score;best=b}
+ }
+ if(best)focusOn(best)
+}
+document.addEventListener('click',e=>{
+ if(e.target===$('#dialog'))return hideDialog();
+ const b=e.target.closest('[data-do]');if(!b)return;
+ handle(b.dataset.do,b).catch(()=>tell(t('That action could not be completed.','לא ניתן להשלים את הפעולה.')))
+});
+document.addEventListener('focusin',e=>{if(e.target.matches('.sgrid button'))choose(e.target)});
+document.addEventListener('pointerdown',()=>document.body.classList.remove('remote'));
+document.addEventListener('input',e=>{if(e.target.id==='query')updateSearch()});
+for(const selector of ['#pick','#folder'])$(selector).onchange=e=>{const a=Array.from(e.target.files);e.target.value='';addFiles(a,channel,queuedFile);queuedFile=''};
+window.addEventListener('dragover',e=>{if(!server)e.preventDefault()});
+window.addEventListener('drop',e=>{e.preventDefault();if(!server&&!playing&&!screen)addFiles(e.dataTransfer.files,channel,'')});
+$('#player').addEventListener('mousemove',showTools);$('#player').addEventListener('touchstart',showTools,{passive:true});
+window.addEventListener('pagehide',()=>{if(playing)remember()});document.addEventListener('visibilitychange',()=>{if(document.hidden)remember();else refresh()});
+document.addEventListener('keydown',e=>{
+ let k=e.key||'',act=document.activeElement,typing=act.matches('input,textarea');
+ if(screen==='pin'&&(/^\d$/.test(k)||k==='Backspace')){e.preventDefault();pinDigit(k==='Backspace'?'⌫':k);return}
+ if(k==='Escape'||k==='BrowserBack'||e.keyCode===10009||(!typing&&k==='Backspace')||e.keyCode===461){if(back())e.preventDefault();else if(e.keyCode===10009){if(location.search.includes('orbitTV=1'))history.back();else if(window.tizen)window.tizen.application.getCurrentApplication().exit()}return}
+ if(k==='Enter'&&typing){const cmd={rename:'applyName',drive:'driveSave',edit:'applyEdit'}[screen];if(cmd){e.preventDefault();handle(cmd)}else if(screen==='search'){e.preventDefault();focusOn($('#results button'))}return}
+ if(typing&&(k==='ArrowRight'||k==='ArrowLeft'||k===' '))return;
+ if(act.tagName==='SELECT'&&!['ArrowLeft','ArrowRight'].includes(k))return;
+ if(!screen&&!playing&&!typing&&String(k).toLowerCase()==='l'){e.preventDefault();handle('language');return}
+ if(!screen&&!playing&&!typing&&k==='/'){e.preventDefault();searchBox();return}
+ if(playing){
+  const p=$('#localVideo');showTools();
+  if(p&&(!act.closest('.toolbar')||k==='MediaPlayPause')){
+   if(['Enter',' ','MediaPlayPause'].includes(k)){e.preventDefault();p.paused?p.play().catch(()=>{}):p.pause();return}
+   if(k==='ArrowLeft'||k==='ArrowRight'){e.preventDefault();if(isFinite(p.duration))p.currentTime=Math.max(0,Math.min(p.duration,p.currentTime+(k==='ArrowRight'?10:-10)));return}
+   if(k==='ArrowUp'){e.preventDefault();focusOn(findAct('back'));return}
+  }
+ }
+ if(k.startsWith('Arrow')){e.preventDefault();document.body.classList.add('remote');spatial(k)}
+},true);
+window.orbitBack=()=>{if(!back()){if(location.search.includes('orbitTV=1'))history.back();else if(isTV&&window.tizen)window.tizen.application.getCurrentApplication().exit();else if(isTV){tell(t('Use Home to leave Orbit TV','לחצו על הבית ליציאה'))}}};
+async function init(){
+ if(server){await refresh(true);setInterval(()=>refresh(),4500)}
+ else{
+  paint();await openDb();
+  await Promise.all(data.items.filter(v=>v.local).map(async v=>{try{const f=await dbOp(v.id);if(f)attach(v.id,f)}catch(_){}}));
+  if(!playing&&!screen){paint();if(document.activeElement===document.body)focusOn($('.sgrid .selected'))}
+ }
+ setInterval(tick,10000)
+}
+init();
