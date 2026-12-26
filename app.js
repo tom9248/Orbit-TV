@@ -44,7 +44,7 @@ function paint(){
  const d=rtl()?'rtl':'ltr';document.documentElement.lang=prefs.lang;document.documentElement.dir=d;$('#details').dir=d;
  let add=t('Add videos','הוספת סרטונים'),lang=t('עברית','English');
  $('#top').innerHTML=button('add','add',add,'addTop',add)+button('language','globe',lang,'',lang,'id="lang"')+'<i class="sep"></i><time dir="ltr" id="clock"></time>';tick();
- const rail=[['search','search',t('Search','חיפוש')],['all','tv',titleFor('all')],['vod','vod','VOD'],['fav','heart',titleFor('fav')],['history','clock',titleFor('history')],['sync','sync',t('TV sync','סנכרון טלוויזיה')],[],['full','full',t('Full screen','מסך מלא')],['settings','gear',t('Settings','הגדרות')]];
+ const rail=[['search','search',t('Search','חיפוש')],['all','tv',titleFor('all')],['vod','vod','VOD'],['fav','heart',titleFor('fav')],['history','clock',titleFor('history')],['sync','sync',t('TV sync','סנכרון טלוויזיה')],['menu','gear',t('Menu','תפריט')],[],['full','full',t('Full screen','מסך מלא')],['settings','gear',t('Settings','הגדרות')]];
  $('#rail').innerHTML=rail.map(([k,ic,n])=>!k?'<i></i>':button(k,ic,n,k===tab||(k==='vod'&&['young','recent'].includes(tab))?'active':'')).join('');
  $('#tabs').innerHTML=tabs.map(k=>button(k,'',titleFor(k),k===tab?'active':'',titleFor(k),'aria-pressed="'+(k===tab)+'"')).join('');
  $('#views').innerHTML=button('grid','grid',t('Grid','תצוגת רשת'),prefs.list?'':'active')+button('list','list',t('List','תצוגת רשימה'),prefs.list?'active':'');
@@ -136,8 +136,37 @@ function updateSearch(){
  if(q)categories.forEach((c,i)=>{if([...c,C(i),ch(i)].some(includes))a.push(opt('go:'+i,'tv',C(i),ch(i)))});
  $('#results').innerHTML=a.join('')||'<p>'+t('No matching videos or channels.','לא נמצאו סרטונים או ערוצים מתאימים.')+'</p>'
 }
+function ultimateMenu(){
+ dialog('menu',t('Orbit TV Menu','תפריט Orbit TV'),'<div class="stack">'+
+  opt('home','tv',t('Home & channels','בית וערוצים'),t('Browse your TV guide','עיון במדריך הטלוויזיה'))+
+  opt('vod','vod',t('Video on demand','וידאו לפי דרישה'),t('Browse shows and episodes','עיון בתוכניות ובפרקים'))+
+  opt('fav','heart',t('Favorites','מועדפים'),t('Your saved videos','הסרטונים השמורים שלך'))+
+  opt('history','clock',t('Continue watching','המשך צפייה'),t('Watch recently played videos','צפייה בסרטונים האחרונים'))+
+  opt('add','add',t('Add MP4 video','הוספת סרטון MP4'),t('Import a direct MP4 link or local file','ייבוא קישור MP4 ישיר או קובץ מקומי'))+
+  opt('sync','sync',t('Check for new episodes','בדיקת פרקים חדשים'))+
+  opt('remoteHelp','play',t('Remote controls','שלט רחוק'),t('Playback shortcuts and navigation','קיצורי דרך וניהול הניגון'))+
+  opt('settings','gear',t('Settings','הגדרות'))+
+  opt('aboutOrbit','tv',t('About Orbit TV','אודות Orbit TV'),t('Ultimate web edition · automatic website updates','מהדורת Ultimate · עדכוני אתר אוטומטיים'))+
+ '</div>')
+}
+function remoteHelp(){
+ dialog('remoteHelp',t('Remote control guide','מדריך שלט רחוק'),
+ '<p>'+t('Orbit TV Ultimate supports direct MP4 playback with remote controls.','Orbit TV Ultimate תומך בניגון MP4 ישיר באמצעות השלט.')+'</p>'+
+ '<div class="stack">'+
+ opt('menu','play',t('OK / Play','אישור / ניגון'),t('Play or pause a video','ניגון או השהיית הסרטון'))+
+ opt('menu','back',t('Left / Right','שמאלה / ימינה'),t('Skip backward or forward 10 seconds','דילוג 10 שניות אחורה או קדימה'))+
+ opt('menu','grid',t('Up / Down','למעלה / למטה'),t('Move between player controls','מעבר בין פקדי הנגן'))+
+ opt('menu','close',t('Back','חזרה'),t('Return to the guide','חזרה למדריך'))+
+ '</div><p>'+t('Google Drive preview videos use Google’s own player and may not respond to these shortcuts.','סרטוני Google Drive משתמשים בנגן של Google וייתכן שלא יגיבו לקיצורים.')+'</p>')
+}
+function aboutOrbit(){
+ dialog('aboutOrbit',t('About Orbit TV','אודות Orbit TV'),
+ '<p><strong>Orbit TV Ultimate</strong></p><p>'+t('The TV guide, custom MP4 player, favorites, watch history, languages and menus are updated from the Orbit TV website.','מדריך הטלוויזיה, נגן MP4, מועדפים, היסטוריה, שפות ותפריטים מתעדכנים מאתר Orbit TV.')+'</p>'+
+ '<p>'+t('App compatibility depends on Android TV, the browser engine and the availability of video links. No app can be guaranteed to work forever.','תאימות האפליקציה תלויה ב־Android TV, בדפדפן ובזמינות קישורי הווידאו. אין הבטחה לפעילות לנצח.')+'</p>'+
+ '<div class="stack">'+opt('remoteHelp','play',t('Remote control guide','מדריך שלט רחוק'))+opt('menu','back',t('Back to menu','חזרה לתפריט'))+'</div>')
+}
 function settings(){
- dialog('settings',t('Settings','הגדרות'),'<div class="stack">'+opt('skin','grid',classic()?t('Switch to Cinema layout','מעבר לתצוגת קולנוע'):t('Switch to Guide layout','מעבר לתצוגת מדריך'),t('Choose how Orbit TV shows your library.','בחירת תצוגה לספרייה שלכם ב־Orbit TV.'))+opt('language','globe',t('Language','שפה'),t('Switch to Hebrew · עברית','מעבר לאנגלית · English'))+opt('autoplay','next',t('Play next local video','ניגון הסרטון המקומי הבא'),prefs.auto?t('On','פעיל'):t('Off','כבוי'))+opt('rename','pen',t('Rename this channel','שינוי שם הערוץ'),C(channel))+opt('sync','sync',t('TV sync','סנכרון טלוויזיה'))+opt('full','full',t('Full screen','מסך מלא'))+'</div><p>'+t('Use the arrow keys and Enter to browse. Press Back or Esc to return.','עברו עם מקשי החצים ואשרו עם Enter. לחזרה לחצו על Back או Esc.')+'</p>')
+ dialog('settings',t('Settings','הגדרות'),'<div class="stack">'+opt('skin','grid',classic()?t('Switch to Cinema layout','מעבר לתצוגת קולנוע'):t('Switch to Guide layout','מעבר לתצוגת מדריך'),t('Choose how Orbit TV shows your library.','בחירת תצוגה לספרייה שלכם ב־Orbit TV.'))+opt('language','globe',t('Language','שפה'),t('Switch to Hebrew · עברית','מעבר לאנגלית · English'))+opt('autoplay','next',t('Play next local video','ניגון הסרטון המקומי הבא'),prefs.auto?t('On','פעיל'):t('Off','כבוי'))+opt('rename','pen',t('Rename this channel','שינוי שם הערוץ'),C(channel))+opt('sync','sync',t('TV sync','סנכרון טלוויזיה'))+opt('full','full',t('Full screen','מסך מלא'))+opt('remoteHelp','play',t('Remote control guide','מדריך שלט רחוק'))+opt('aboutOrbit','tv',t('About Orbit TV Ultimate','אודות Orbit TV Ultimate'))+'</div><p>'+t('Use the arrow keys and Enter to browse. Press Back or Esc to return.','עברו עם מקשי החצים ואשרו עם Enter. לחזרה לחצו על Back או Esc.')+'</p>')
 }
 function syncBox(){
  if(online){
@@ -348,6 +377,9 @@ async function handle(action,trigger){
   tell(v.favorite?t('Saved to favorites','נוסף למועדפים'):t('Removed from favorites','הוסר מהמועדפים'));break}
  case 'details':details(current());break;
  case 'info':details(item(id));break;
+ case 'menu':ultimateMenu();break;
+ case 'remoteHelp':remoteHelp();break;
+ case 'aboutOrbit':aboutOrbit();break;
  case 'settings':settings();break;
  case 'autoplay':prefs.auto=!prefs.auto;storeData('orbit.settings.2',prefs);settings();focusOn(findAct('autoplay'));break;
  case 'rename':dialog('rename',t('Rename channel','שינוי שם הערוץ'),formField(ch(channel),'renameInput',C(channel))+btn('applyName','check',t('Save','שמירה')),'#renameInput');break;
