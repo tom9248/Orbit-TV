@@ -238,14 +238,15 @@ function playVideo(v){
   p.onerror=()=>{if(seq!==playSession)return;closePlayer(false);tell(t('This device could not play that file. Check the connection or video format.','לא ניתן לנגן את הקובץ. בדקו את החיבור או את פורמט הסרטון.'))};
   box.appendChild(p);p.src=source;p.focus();p.play().catch(()=>{if(seq===playSession)showTools()})
  }else{
+  const stage=document.createElement('div');
+  stage.className='drive-stage';
   const f=document.createElement('iframe');
-  f.className='drive-preview';
   // Keep Drive playback inside Orbit, including when the pop-out gets keyboard focus.
   f.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation');
   f.setAttribute('allow','autoplay; fullscreen; encrypted-media; picture-in-picture');
   f.title=name(v);f.allowFullscreen=true;
   f.src='https://drive.google.com/file/d/'+v.drive+'/preview'+(v.resource?'?resourcekey='+encodeURIComponent(v.resource):'');
-  box.appendChild(f);f.focus()
+  stage.appendChild(f);box.appendChild(stage);f.focus()
  }
 }
 function toggleFull(){
