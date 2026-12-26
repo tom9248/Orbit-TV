@@ -243,7 +243,20 @@ function closePlayer(record=true){
  if(p){p.onpause=p.onended=p.ontimeupdate=p.onerror=null;p.pause();p.removeAttribute('src');p.load()}
  $('#player').innerHTML='';$('#player').className='';$('#player').hidden=true;document.body.classList.remove('freeze');paint();restore(tab==='all'?'channel:'+channel:'video:'+selected);if(online)checkCatalog()
 }
-function showTools(){const box=$('#player');box.classList.remove('theater');clearTimeout(toolsTimer);const p=$('#localVideo');if(p&&!p.paused)toolsTimer=setTimeout(()=>{if(!p.paused&&!$('#player .toolbar').contains(document.activeElement))box.classList.add('theater')},3400)}
+function playerTime(n){if(!Number.isFinite(n))return '--:--';return timecode(Math.max(0,Math.floor(n)))}
+function updatePlayerUI(){
+ const p=$('#localVideo');if(!p)return;
+ const toggle=$('[data-do="pause"]',$('#player')),fill=$('#seekFill'),clock=$('#playClock'),seek=$('#seekBar');
+ if(toggle){toggle.textContent=p.paused?'▶':'❚❚';toggle.setAttribute('aria-label',p.paused?t('Play','ניגון'):t('Pause','השהיה'))}
+ if(fill)fill.style.width=(Number.isFinite(p.duration)&&p.duration>0?Math.min(100,p.currentTime/p.duration*100):0)+'%';
+ if(clock)clock.textContent=playerTime(p.currentTime)+' / '+playerTime(p.duration);
+ if(seek)seek.setAttribute('aria-valuenow',String(Math.floor(p.currentTime||0)));
+}
+function seekPlayer(delta){const p=$('#localVideo');if(p&&Number.isFinite(p.duration)){p.currentTime=Math.max(0,Math.min(p.duration,p.currentTime+delta));updatePlayerUI();showTools()}}
+function showTools(){
+ const box=$('#player');box.classList.remove('theater');updatePlayerUI();clearTimeout(toolsTimer);
+ const p=$('#localVideo');if(p&&!p.paused)toolsTimer=setTimeout(()=>{if(!p.paused&&!box.contains(document.activeElement))box.classList.add('theater')},4500)
+}
 function playVideo(v){
  if(!v)return;if(playing)closePlayer();if(screen)hideDialog(false);
  selected=v.id;channel=v.channel;const source=src(v);
@@ -254,13 +267,22 @@ function playVideo(v){
  box.innerHTML='<div class="toolbar">'+button('back','close',t('Back to guide','חזרה למדריך'),'roundBtn')+'<b dir="auto">'+esc(name(v))+'</b>'+
  (more?button('next','next',t('Next video','הסרטון הבא'),'roundBtn'):'')+button('playerHeart','heart',favTitle(v),'roundBtn'+(v.favorite?' wish':''))+button('full','full',t('Full screen','מסך מלא'),'roundBtn')+'</div>';
  if(source){
-  const p=document.createElement('video');p.controls=true;p.autoplay=true;p.playsInline=true;p.id='localVideo';p.tabIndex=0;
+  box.classList.add('custom-player');
+  const p=document.createElement('video');p.controls=false;p.autoplay=true;p.playsInline=true;p.id='localVideo';p.tabIndex=-1;
   p.onloadedmetadata=()=>{if(playPos(v)>0&&v.pos<p.duration-1)p.currentTime=v.pos};
-  p.ontimeupdate=()=>{if(!p.paused&&Date.now()-lastSent>5000)remember()};
+  p.ontimeupdate=()=>{updatePlayerUI();if(!p.paused&&Date.now()-lastSent>5000)remember()};
   p.onplay=showTools;p.onpause=()=>{if(!p.ended)remember();showTools()};
   p.onended=()=>{remember(true);let n=q[q.indexOf(v)+1];closePlayer(false);if(n&&prefs.auto&&src(n))playVideo(n)};
   p.onerror=()=>{if(seq!==playSession)return;closePlayer(false);tell(t('This device could not play that file. Check the connection or video format.','לא ניתן לנגן את הקובץ. בדקו את החיבור או את פורמט הסרטון.'))};
-  box.appendChild(p);p.src=source;p.focus();p.play().catch(()=>{if(seq===playSession)showTools()})
+  box.appendChild(p);
+  const controls=document.createElement('div');controls.className='orbit-controls';
+  controls.innerHTML='<div class="orbit-seek" id="seekBar" role="progressbar" aria-label="Playback progress" aria-valuemin="0" aria-valuenow="0"><i id="seekFill"></i></div><div class="orbit-actions">'+
+   button('rewind','back',t('Back 10 seconds','אחורה 10 שניות'),'orbit-action')+
+   button('pause','play',t('Play or pause','ניגון או השהיה'),'orbit-action orbit-toggle')+
+   button('forward','next',t('Forward 10 seconds','קדימה 10 שניות'),'orbit-action')+
+   '<span id="playClock" dir="ltr">00:00 / --:--</span></div>';
+  box.appendChild(controls);p.src=source;
+  focusOn(findAct('pause',box));p.play().catch(()=>{if(seq===playSession)showTools()})
  }else{
   const stage=document.createElement('div');
   stage.className='drive-stage';
@@ -340,6 +362,9 @@ async function handle(action,trigger){
  case 'disconnect':await request('logout',{});if(location.search.includes('orbitTV=1'))history.back();else location.reload();break;
  case 'full':if(screen)hideDialog();toggleFull();break;
  case 'back':closePlayer();break;
+ case 'pause':{const p=$('#localVideo');if(p){p.paused?p.play().catch(()=>{}):p.pause();showTools()}break}
+ case 'rewind':seekPlayer(-10);break;
+ case 'forward':seekPlayer(10);break;
  case 'next':{let q=channelItems(channel),v=q[(q.findIndex(x=>x.id===playing)+1)%q.length];playVideo(v);break}
  case 'search':searchBox();break;
  case 'dismiss':hideDialog();break
@@ -395,9 +420,13 @@ document.addEventListener('keydown',e=>{
  if(!screen&&!playing&&!typing&&k==='/'){e.preventDefault();searchBox();return}
  if(playing){
   const p=$('#localVideo');showTools();
-  if(p&&(!act.closest('.toolbar')||k==='MediaPlayPause')){
-   if(['Enter',' ','MediaPlayPause'].includes(k)){e.preventDefault();p.paused?p.play().catch(()=>{}):p.pause();return}
-   if(k==='ArrowLeft'||k==='ArrowRight'){e.preventDefault();if(isFinite(p.duration))p.currentTime=Math.max(0,Math.min(p.duration,p.currentTime+(k==='ArrowRight'?10:-10)));return}
+  if(p){
+   if(['MediaPlayPause','MediaPlay','MediaPause',' '].includes(k)||e.keyCode===85){
+    e.preventDefault();if(k==='MediaPlay')p.play().catch(()=>{});else if(k==='MediaPause')p.pause();else p.paused?p.play().catch(()=>{}):p.pause();return
+   }
+   if(k==='Enter'&&!act.closest('.toolbar,.orbit-controls')){e.preventDefault();p.paused?p.play().catch(()=>{}):p.pause();return}
+   if(k==='ArrowLeft'||k==='ArrowRight'){e.preventDefault();seekPlayer(k==='ArrowRight'?10:-10);return}
+   if(k==='ArrowDown'){e.preventDefault();focusOn(findAct('pause'));return}
    if(k==='ArrowUp'){e.preventDefault();focusOn(findAct('back'));return}
   }
  }
