@@ -1,5 +1,5 @@
 'use strict';
-const classic=()=>prefs.skin!=='orbit';
+const classic=()=>!document.documentElement.hasAttribute('data-orbit-play')&&prefs.skin!=='orbit';
 const classicBrand=brand;
 function classicNav(){
  const ids=['all','young','vod','films','shows','games','kids','sports','music','docs','life','clips'];
@@ -20,3 +20,4 @@ function classicRail(){
  let entries=[['search','search',t('Search','חיפוש')],['vod','vod','VOD'],['history','clock',titleFor('history')],['young','folder','VOD Young'],['all','tv',titleFor('all')],['fav','heart',titleFor('fav')],['mode',prefs.list?'grid':'list',t('Change view','שינוי תצוגה')],['add','add',t('Add videos','הוספת סרטונים')],['sync','sync',t('TV sync','סנכרון טלוויזיה')]];
  return '<button class="miniBrand" data-do="home" aria-label="Orbit TV"><img src="icon.svg" alt=""><span>ORBIT</span></button>'+entries.map(([k,ic,n])=>button(k,ic,n,(k===tab||k==='all'&&groupIds[tab])?'active':'')).join('')+'<i></i>'+button('language','globe',t('עברית','English'))+button('settings','gear',t('Settings','הגדרות'))
 }
+

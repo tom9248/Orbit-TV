@@ -1,0 +1,17 @@
+{
+  "id": "./play.html",
+  "name": "Orbit Play",
+  "short_name": "Orbit Play",
+  "description": "Your Orbit video library, with touch playback and Google Drive support.",
+  "start_url": "./play.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c0a14",
+  "theme_color": "#0c0a14",
+  "lang": "en",
+  "icons": [
+    {"src":"play-icon-192.png","type":"image/png","sizes":"192x192"},
+    {"src":"app.png","type":"image/png","sizes":"512x512"}
+  ]
+}

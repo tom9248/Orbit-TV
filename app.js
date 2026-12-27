@@ -1,7 +1,8 @@
 'use strict';
 // Orbit TV. A standalone guide and an optional same-origin home library.
 const params=new URLSearchParams(location.search);
-const isTV=document.documentElement.hasAttribute('data-tv')||params.get('tv')==='1';
+const isPlay=document.documentElement.hasAttribute('data-orbit-play');
+const isTV=!isPlay&&(document.documentElement.hasAttribute('data-tv')||params.get('tv')==='1');
 const server=document.documentElement.hasAttribute('data-home-server');
 const online=!server&&location.protocol==='https:'&&typeof OrbitCatalog!=='undefined';
 const stateKey='orbit.guide.v2';
@@ -11,7 +12,7 @@ let prefs=loadStore('orbit.settings.2',{lang:'en',list:false,auto:true});
 let data=server?{items:[],names:{}}:loadStore(stateKey,{items:[{...original}],names:{}});
 // Do not bring back a previously removed built-in episode after the first online refresh.
 if(online&&!Array.isArray(data.hiddenDrives))data.hiddenDrives=data.items.some(v=>v.id===original.id)?[]:[original.drive];
-let tab='all',channel=2,selected=original.id,lastFocus,screen='',editing='',playing='',db=null,queuedFile='',seeking=false,pending=0,revision=-1,paired=false;
+let tab=isPlay?'vod':'all',channel=2,selected=original.id,lastFocus,screen='',editing='',playing='',db=null,queuedFile='',seeking=false,pending=0,revision=-1,paired=false;
 let msgTimer,toolsTimer,remoteAddress='',pendingChanges=Promise.resolve(),lastRefresh=0;
 const urls=new Map(), covers=new Map(), invalidCovers=new Set(),temporary=new Set();
 const rtl=()=>prefs.lang==='he',t=(en,he)=>rtl()?he:en;
@@ -37,7 +38,7 @@ function artFor(v){return photo(v)?'<img class="'+(isGumball(v)?'posterCut':'')+
 document.addEventListener('error',e=>{const el=e.target;if(el.dataset&&el.dataset.art){invalidCovers.add(el.dataset.art);el.remove()}},true);
 function tick(){const el=$('#clock');if(el)el.textContent=new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false})}
 function updateTVTitle(){
- if(online&&isTV)document.title=!screen&&!playing&&tab==='all'?'Orbit Guide':'Orbit TV'
+ if(isPlay)document.title='Orbit Play';else if(online&&isTV)document.title=!screen&&!playing&&tab==='all'?'Orbit Guide':'Orbit TV'
 }
 function paint(){
  updateTVTitle();
@@ -45,7 +46,7 @@ function paint(){
  const d=rtl()?'rtl':'ltr';document.documentElement.lang=prefs.lang;document.documentElement.dir=d;$('#details').dir=d;
  let add=t('Add videos','הוספת סרטונים'),lang=t('עברית','English');
  $('#top').innerHTML=button('add','add',add,'addTop',add)+button('language','globe',lang,'',lang,'id="lang"')+'<i class="sep"></i><time dir="ltr" id="clock"></time>';tick();
- const rail=[['search','search',t('Search','חיפוש')],['all','tv',titleFor('all')],['vod','vod','VOD'],['fav','heart',titleFor('fav')],['history','clock',titleFor('history')],['sync','sync',t('TV sync','סנכרון טלוויזיה')],['menu','gear',t('Menu','תפריט')],[],['full','full',t('Full screen','מסך מלא')],['settings','gear',t('Settings','הגדרות')]];
+ const rail=isPlay?[['vod','play',t('Home','בית')],['all','tv',t('Channels','ערוצים')],['search','search',t('Search','חיפוש')],['fav','heart',t('Saved','שמורים')],['settings','gear',t('Settings','הגדרות')]]:[['search','search',t('Search','חיפוש')],['all','tv',titleFor('all')],['vod','vod','VOD'],['fav','heart',titleFor('fav')],['history','clock',titleFor('history')],['sync','sync',t('TV sync','סנכרון טלוויזיה')],['menu','gear',t('Menu','תפריט')],[],['full','full',t('Full screen','מסך מלא')],['settings','gear',t('Settings','הגדרות')]];
  $('#rail').innerHTML=rail.map(([k,ic,n])=>!k?'<i></i>':button(k,ic,n,k===tab||(k==='vod'&&['young','recent'].includes(tab))?'active':'')).join('');
  $('#tabs').innerHTML=tabs.map(k=>button(k,'',titleFor(k),k===tab?'active':'',titleFor(k),'aria-pressed="'+(k===tab)+'"')).join('');
  $('#views').innerHTML=button('grid','grid',t('Grid','תצוגת רשת'),prefs.list?'':'active')+button('list','list',t('List','תצוגת רשימה'),prefs.list?'active':'');
@@ -161,6 +162,7 @@ function remoteHelp(){
  '</div><p>'+t('Google Drive preview videos use Google’s own player and may not respond to these shortcuts.','סרטוני Google Drive משתמשים בנגן של Google וייתכן שלא יגיבו לקיצורים.')+'</p>')
 }
 function aboutOrbit(){
+ if(isPlay){dialog('aboutOrbit',t('About Orbit Play','אודות Orbit Play'),'<p><strong>Orbit Play</strong></p><p>'+t('The mobile edition of Orbit TV. Watch your shared library, local videos and direct MP4 links. Install it from your browser to your home screen.','מהדורת הנייד של Orbit TV. צפו בספרייה המשותפת, בסרטונים מקומיים ובקישורי MP4. התקינו דרך הדפדפן למסך הבית.')+'</p>');return}
  dialog('aboutOrbit',t('About Orbit TV','אודות Orbit TV'),
  '<p><strong>Orbit TV Ultimate</strong></p><p>'+t('The TV guide, custom MP4 player, favorites, watch history, languages and menus are updated from the Orbit TV website.','מדריך הטלוויזיה, נגן MP4, מועדפים, היסטוריה, שפות ותפריטים מתעדכנים מאתר Orbit TV.')+'</p>'+
  '<p>'+t('App compatibility depends on Android TV, the browser engine and the availability of video links. No app can be guaranteed to work forever.','תאימות האפליקציה תלויה ב־Android TV, בדפדפן ובזמינות קישורי הווידאו. אין הבטחה לפעילות לנצח.')+'</p>'+
@@ -199,7 +201,7 @@ async function prepareDrive(v){
  }catch(e){if(request===driveRequest&&screen==='driveLoading')driveSetup(v,driveError(e))}
 }
 function settings(){
- dialog('settings',t('Settings','הגדרות'),'<div class="stack">'+(online?opt('driveSetup','drive',t('Google Drive playback','ניגון Google Drive'),driveReady()?t('API key saved','מפתח שמור'):t('Set up the custom player','הגדרת הנגן המותאם')):'')+opt('skin','grid',classic()?t('Switch to Cinema layout','מעבר לתצוגת קולנוע'):t('Switch to Guide layout','מעבר לתצוגת מדריך'),t('Choose how Orbit TV shows your library.','בחירת תצוגה לספרייה שלכם ב־Orbit TV.'))+opt('language','globe',t('Language','שפה'),t('Switch to Hebrew · עברית','מעבר לאנגלית · English'))+opt('autoplay','next',t('Play next local video','ניגון הסרטון המקומי הבא'),prefs.auto?t('On','פעיל'):t('Off','כבוי'))+opt('rename','pen',t('Rename this channel','שינוי שם הערוץ'),C(channel))+opt('sync','sync',t('TV sync','סנכרון טלוויזיה'))+opt('full','full',t('Full screen','מסך מלא'))+opt('remoteHelp','play',t('Remote control guide','מדריך שלט רחוק'))+opt('aboutOrbit','tv',t('About Orbit TV Ultimate','אודות Orbit TV Ultimate'))+'</div><p>'+t('Use the arrow keys and Enter to browse. Press Back or Esc to return.','עברו עם מקשי החצים ואשרו עם Enter. לחזרה לחצו על Back או Esc.')+'</p>')
+ dialog('settings',t('Settings','הגדרות'),'<div class="stack">'+(online?opt('driveSetup','drive',t('Google Drive playback','ניגון Google Drive'),driveReady()?t('API key saved','מפתח שמור'):t('Set up the custom player','הגדרת הנגן המותאם')):'')+(isPlay?'':opt('skin','grid',classic()?t('Switch to Cinema layout','מעבר לתצוגת קולנוע'):t('Switch to Guide layout','מעבר לתצוגת מדריך'),t('Choose how Orbit TV shows your library.','בחירת תצוגה לספרייה שלכם ב־Orbit TV.')))+opt('language','globe',t('Language','שפה'),t('Switch to Hebrew · עברית','מעבר לאנגלית · English'))+opt('autoplay','next',t('Play next local video','ניגון הסרטון המקומי הבא'),prefs.auto?t('On','פעיל'):t('Off','כבוי'))+opt('rename','pen',t('Rename this channel','שינוי שם הערוץ'),C(channel))+opt('sync','sync',t('TV sync','סנכרון טלוויזיה'))+opt('full','full',t('Full screen','מסך מלא'))+(isPlay?'':opt('remoteHelp','play',t('Remote control guide','מדריך שלט רחוק')))+opt('aboutOrbit','tv',isPlay?t('About Orbit Play','אודות Orbit Play'):t('About Orbit TV Ultimate','אודות Orbit TV Ultimate'))+'</div><p>'+(isPlay?t('Tap a video to open it. Playback history and settings stay on this device.','לחצו על סרטון לפתיחתו. היסטוריית צפייה והגדרות נשמרות במכשיר זה.'):t('Use the arrow keys and Enter to browse. Press Back or Esc to return.','עברו עם מקשי החצים ואשרו עם Enter. לחזרה לחצו על Back או Esc.'))+'</p>')
 }
 function syncBox(){
  if(online){
@@ -309,6 +311,7 @@ function closePlayer(record=true){
 function playerTime(n){if(!Number.isFinite(n))return '--:--';return timecode(Math.max(0,Math.floor(n)))}
 function updatePlayerUI(){
  const p=$('#localVideo');if(!p)return;
+ const slider=$('#playScrub');if(slider&&Number.isFinite(p.duration)&&p.duration>0){slider.max=String(p.duration);if(!slider.dataset.dragging)slider.value=String(p.currentTime);slider.disabled=false;}
  const toggle=$('[data-do="pause"]',$('#player')),fill=$('#seekFill'),clock=$('#playClock'),seek=$('#seekBar');
  if(toggle){toggle.textContent=p.paused?'▶':'❚❚';toggle.setAttribute('aria-label',p.paused?t('Play','ניגון'):t('Pause','השהיה'))}
  if(fill)fill.style.width=(Number.isFinite(p.duration)&&p.duration>0?Math.min(100,p.currentTime/p.duration*100):0)+'%';
@@ -340,12 +343,19 @@ function playVideo(v,preview=false,driveSource=''){
   p.onerror=()=>{if(seq!==playSession)return;closePlayer(false);if(driveSource){driveSetup(v,t('Drive access was checked, but this device could not stream the video. Check its format and sharing permissions.','הגישה נבדקה אך המכשיר לא הצליח לנגן את הסרטון. בדקו פורמט והרשאות.'));return}tell(t('This device could not play that file. Check the connection or video format.','לא ניתן לנגן את הקובץ. בדקו את החיבור או את פורמט הסרטון.'))};
   box.appendChild(p);
   const controls=document.createElement('div');controls.className='orbit-controls';
-  controls.innerHTML='<div class="orbit-seek" id="seekBar" role="progressbar" aria-label="Playback progress" aria-valuemin="0" aria-valuenow="0"><i id="seekFill"></i></div><div class="orbit-actions">'+
+  controls.innerHTML=(isPlay?'<input type="range" id="playScrub" min="0" max="1" step="0.1" value="0" disabled aria-label="'+esc(t('Seek video','דילוג בסרטון'))+'">':'<div class="orbit-seek" id="seekBar" role="progressbar" aria-label="Playback progress" aria-valuemin="0" aria-valuenow="0"><i id="seekFill"></i></div>')+'<div class="orbit-actions">'+
    button('rewind','back',t('Back 10 seconds','אחורה 10 שניות'),'orbit-action')+
    button('pause','play',t('Play or pause','ניגון או השהיה'),'orbit-action orbit-toggle')+
    button('forward','next',t('Forward 10 seconds','קדימה 10 שניות'),'orbit-action')+
    '<span id="playClock" dir="ltr">00:00 / --:--</span></div>';
-  box.appendChild(controls);p.src=source;
+  box.appendChild(controls);
+  if(isPlay){
+   const scrub=$('#playScrub');scrub.addEventListener('pointerdown',()=>{scrub.dataset.dragging='1'});
+   scrub.addEventListener('input',()=>{if(Number.isFinite(p.duration))p.currentTime=Number(scrub.value)});
+   for(const ev of ['change','pointerup','pointercancel','blur'])scrub.addEventListener(ev,()=>{delete scrub.dataset.dragging;updatePlayerUI()});
+   p.addEventListener('click',()=>{if(box.classList.remove&&box.classList.contains('screen-fill')){box.classList.remove('screen-fill');showTools();return}p.paused?p.play().catch(()=>{}):p.pause();showTools()});
+  }
+  p.src=source;
   focusOn(findAct('pause',box));p.play().catch(()=>{if(seq===playSession)showTools()})
  }else{
   const stage=document.createElement('div');
@@ -360,6 +370,7 @@ function playVideo(v,preview=false,driveSource=''){
  }
 }
 function toggleFull(){
+ if(isPlay&&playing){$('#player').classList.toggle('screen-fill');showTools();return}
  if(isTV&&online&&playing){
   const p=$('#player');p.classList.toggle('screen-fill');const frame=p.querySelector('iframe');if(frame)frame.focus();return
  }
@@ -376,7 +387,7 @@ async function handle(action,trigger){
  case 'openChannel':collection(channel);break;
  case 'mode':prefs.list=!prefs.list;storeData('orbit.settings.2',prefs);paint();restore('mode');break;
  case 'skin':prefs.skin=classic()?'orbit':'guide';prefs.list=false;storeData('orbit.settings.2',prefs);hideDialog(false);gotoTab('all');break;
- case 'home':channel=2;selected=(channelItems(2)[0]||{}).id||'';gotoTab('all');break;
+ case 'home':channel=2;selected=(channelItems(2)[0]||{}).id||'';gotoTab(isPlay?'vod':'all');break;
  case 'language':{const settingsOpen=screen==='settings';prefs.lang=rtl()?'en':'he';storeData('orbit.settings.2',prefs);paint();if(settingsOpen)settings();else restore('language');break}
  case 'grid':case 'list':prefs.list=k==='list';storeData('orbit.settings.2',prefs);paint();restore(k);break;
  case 'channel':choose(trigger);collection(+id);break;
@@ -500,7 +511,7 @@ document.addEventListener('keydown',e=>{
     e.preventDefault();if(k==='MediaPlay')p.play().catch(()=>{});else if(k==='MediaPause')p.pause();else p.paused?p.play().catch(()=>{}):p.pause();return
    }
    if((k==='Enter'||e.keyCode===13||e.keyCode===23)&&(!act.closest('.toolbar,.orbit-controls')||act.dataset.do==='pause')){e.preventDefault();p.paused?p.play().catch(()=>{}):p.pause();return}
-   if(k==='ArrowLeft'||k==='ArrowRight'){e.preventDefault();seekPlayer(k==='ArrowRight'?10:-10);return}
+   if(k==='ArrowLeft'||k==='ArrowRight'){if(isPlay&&act.id==='playScrub')return;e.preventDefault();seekPlayer(k==='ArrowRight'?10:-10);return}
    if(k==='ArrowDown'){e.preventDefault();focusOn(findAct('pause'));return}
    if(k==='ArrowUp'){e.preventDefault();focusOn(findAct('back'));return}
   }
@@ -522,4 +533,5 @@ async function init(){
  setInterval(tick,10000)
 }
 init();
+
 
