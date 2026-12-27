@@ -127,3 +127,4 @@ select{appearance:none;background:#101015 url("data:image/svg+xml,%3Csvg xmlns='
 #player.custom-player.theater .toolbar,#player.custom-player.theater .orbit-controls{opacity:0;pointer-events:none}
 #player.custom-player.theater:focus-within .toolbar,#player.custom-player.theater:focus-within .orbit-controls{opacity:1;pointer-events:auto}
 @media(max-width:600px){.orbit-actions{gap:12px}.orbit-action{width:49px;height:48px;font-size:18px}.orbit-toggle{width:58px;height:55px;font-size:24px}#playClock{font-size:12px}.orbit-controls{padding:12px!important}}
+

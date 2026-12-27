@@ -1,0 +1,26 @@
+const vm=require('node:vm'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const root=fs.existsSync(path.join(__dirname,'drive-media.js'))?__dirname:path.join(__dirname,'..');
+(async()=>{
+ const map=new Map(),calls=[];
+ let listener;
+ const sw={controller:{},addEventListener:(name,fn)=>listener=fn,removeEventListener(){},register:async()=>({}),ready:Promise.resolve({})};
+ const ctx={URL,AbortController,crypto:globalThis.crypto,navigator:{serviceWorker:sw},location:{href:'https://tom9248.github.io/Orbit-TV/?tv=1'},localStorage:{getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)},setTimeout:(fn,ms)=>{const timer=setTimeout(fn,ms);timer.unref();return timer},clearTimeout,fetch:async(url,opts)=>{calls.push({url,opts});return new Response(JSON.stringify({mimeType:'video/mp4',size:'1000',capabilities:{canDownload:true}}))}};
+ vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(root,'drive-media.js'),'utf8')+'\nthis.D=OrbitDrive',ctx);
+ const d=ctx.D,key='AIza'+'A'.repeat(35),id='example12345',resource='resource123456';
+ await assert.rejects(d.prepare({drive:id}),/invalid/);
+ d.setKey(key);assert.equal(d.getKey(),key);
+ let direct=await d.prepare({drive:id});assert.equal(new URL(direct).searchParams.get('alt'),'media');
+ let virtual=await d.prepare({drive:id,resource});assert.match(virtual,/\/Orbit-TV\/__orbit_drive_media__\/[0-9a-f]{32}$/);
+ assert.equal(calls[1].opts.headers['X-Goog-Drive-Resource-Keys'],id+'/'+resource);
+ let session;
+ listener({source:sw.controller,data:{type:'orbit-drive-credentials',session:virtual.split('/').pop()},ports:[{postMessage:v=>session=v}]});
+ assert.equal(session.resource,resource);assert.equal(session.size,1000);
+ const events={};let sent;
+ const worker={URL,Headers,Response,MessageChannel,setTimeout,clearTimeout,self:{registration:{scope:'https://tom9248.github.io/Orbit-TV/'},location:{origin:'https://tom9248.github.io'},addEventListener:(k,fn)=>events[k]=fn,clients:{get:async()=>({postMessage:(_,ports)=>ports[0].postMessage(session)})}},fetch:async(url,opt)=>{sent=opt;return new Response(new Uint8Array(100),{status:206,headers:{'Content-Length':'100'}})}};
+ vm.createContext(worker);vm.runInContext(fs.readFileSync(path.join(root,'orbit-drive-worker.js'),'utf8'),worker);
+ let response;
+ events.fetch({request:new Request(virtual,{headers:{Range:'bytes=100-199'}}),clientId:'mock',respondWith:p=>response=p});
+ const res=await response;assert.equal(res.status,206);assert.equal(res.headers.get('Content-Range'),'bytes 100-199/1000');assert.equal(sent.headers.get('Range'),'bytes=100-199');assert.equal(sent.headers.get('X-Goog-Drive-Resource-Keys'),id+'/'+resource);
+ d.clear();d.setKey('');assert.equal(d.getKey(),'');
+ console.log('PASS: missing-key rejection, direct URL, resource-key route and byte range, local key removal');
+})().catch(e=>{console.error(e);process.exit(1)});
