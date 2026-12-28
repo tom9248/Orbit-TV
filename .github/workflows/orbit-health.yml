@@ -1,0 +1,31 @@
+name: Orbit website health
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/orbit-health.yml'
+      - 'tests/orbit-health.cjs'
+permissions:
+  contents: read
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser test tools
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Test live Orbit website
+        env:
+          ORBIT_DRIVE_API_KEY: ${{ secrets.ORBIT_DRIVE_API_KEY }}
+          ORBIT_TEST_DRIVE_URL: ${{ secrets.ORBIT_TEST_DRIVE_URL }}
+        run: |
+          node tests/orbit-health.cjs
