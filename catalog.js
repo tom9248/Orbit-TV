@@ -124,16 +124,25 @@ function startCatalog(){
   window.addEventListener('pageshow',e=>{if(e.persisted)checkCatalog()});
   window.addEventListener('focus',()=>{if(Date.now()-feedChecked>15000)checkCatalog()})
 }
-function publishForm(n){
+let publishEpisodeDraft=null;
+function publishForm(n,draft=null){
   if(!online||isTV)return;
+  publishEpisodeDraft=draft;
   const title=t('Publish to TVs','פרסום לטלוויזיות');
   const info=t('Only a repository editor can publish. Published links and titles are public. Drive permissions stay the same.','רק עורכי המאגר יכולים לפרסם. הקישורים והשמות שיפורסמו יהיו גלויים לכולם. הרשאות Drive יישארו ללא שינוי.');
-  dialog('publish',title,'<p>'+info+'</p>'+formField(t('Google Drive video link','קישור לסרטון ב־Google Drive'),'publishUrl','','https://drive.google.com/file/d/…')+formField(t('Title','שם הסרטון'),'publishTitle')+chooser(n)+
-    '<div class="episode-pair">'+formField(t('Season (optional)','עונה (לא חובה)'),'publishSeason')+formField(t('Episode (optional)','פרק (לא חובה)'),'publishEpisode')+'</div>'+
-    formField(t('Hebrew title (optional)','שם בעברית (לא חובה)'),'publishHe')+formField(t('Series title (optional)','שם הסדרה (לא חובה)'),'publishSeries')+formField(t('Hebrew series title (optional)','שם הסדרה בעברית (לא חובה)'),'publishSeriesHe')+btn('prepare','check',t('Prepare catalog line','הכנת שורה לקטלוג')),'#publishUrl')
+  dialog('publish',title,'<p>'+info+'</p>'+formField(t('Google Drive video link','קישור לסרטון ב־Google Drive'),'publishUrl','','https://drive.google.com/file/d/…')+formField(draft?t('Episode title (optional)','שם הפרק (לא חובה)'):t('Title','שם הסרטון'),'publishTitle')+chooser(n,draft?.mode==='existing')+
+    '<div class="episode-pair">'+formField(draft?t('Season','עונה'):t('Season (optional)','עונה (לא חובה)'),'publishSeason',draft?.season||'')+formField(draft?t('Episode','פרק'):t('Episode (optional)','פרק (לא חובה)'),'publishEpisode',draft?.episode||'')+'</div>'+
+    formField(t('Hebrew title (optional)','שם בעברית (לא חובה)'),'publishHe')+(draft?.mode==='existing'?'<label>'+esc(t('Series title','שם הסדרה'))+'<input id="publishSeries" readonly value="'+esc(draft.series)+'"></label>':formField(draft?t('Series title','שם הסדרה'):t('Series title (optional)','שם הסדרה (לא חובה)'),'publishSeries',draft?.series||''))+formField(t('Hebrew series title (optional)','שם הסדרה בעברית (לא חובה)'),'publishSeriesHe',draft?.seriesHe||'')+btn('prepare','check',t('Prepare catalog line','הכנת שורה לקטלוג')),'#publishUrl')
 }
 function preparePublish(){
-  const url=$('#publishUrl').value.trim(),title=$('#publishTitle').value.trim();
+  const url=$('#publishUrl').value.trim(),series=$('#publishSeries').value.trim(),season=$('#publishSeason').value.trim(),episode=$('#publishEpisode').value.trim(),n=+$('#dest').value,draft=publishEpisodeDraft;
+  const title=$('#publishTitle').value.trim()||(draft?series:'');
+  if(draft){
+    if(!series||!season||!episode||[season,episode].some(x=>!/^[1-9]\d{0,4}$/.test(x)))return seriesError(Error('fields'));
+    const key=seriesKey({series,title,channel:n,season:+season,episode:+episode}),existing=data.items.filter(v=>seriesKey(v)===key);
+    if(draft.mode==='new'&&existing.length)return seriesError(Error('exists'));
+    if(draft.mode==='existing'&&existing.some(v=>seasonOf(v)===+season&&+v.episode===+episode))return seriesError(Error('duplicate'));
+  }
   if(!title||!driveId(url))return tell(t('Enter a title and a Google Drive video link.','הזינו שם וקישור לסרטון ב־Google Drive.'));
   let row;
   try{row=OrbitCatalog.line(+$('#dest').value,title,url,$('#publishSeason').value.trim(),$('#publishEpisode').value.trim(),$('#publishHe').value,$('#publishSeries').value,$('#publishSeriesHe').value)}
