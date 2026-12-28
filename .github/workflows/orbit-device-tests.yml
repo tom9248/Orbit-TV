@@ -1,0 +1,111 @@
+name: Orbit device tests
+on:
+  schedule:
+    - cron: '15 4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/orbit-device-tests.yml'
+      - 'tests/orbit-android.py'
+      - 'tests/orbit-ios.py'
+permissions:
+  contents: read
+concurrency:
+  group: orbit-device-tests
+  cancel-in-progress: false
+jobs:
+  android:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Android phone
+            package: tv.orbit.play
+            target: google_apis
+            arch: x86_64
+            profile: pixel_5
+            apk: https://raw.githubusercontent.com/tom9248/Orbit-TV/orbit-play-android/Orbit-Play-v1.0.apk
+            sha: afea33f4f6f3b31ac985ff5d71cc46e8f0d572eed69f04875c3e77369e8685ed
+          - name: Android TV (Android 12)
+            package: tv.orbit.online
+            target: android-tv
+            arch: x86
+            profile: tv_1080p
+            apk: https://raw.githubusercontent.com/tom9248/Orbit-TV/android12-rebuild-v4/Orbit-TV-v4-Android12.apk
+            sha: b00d5ba68066c0d3fbe80219768c74e399e3ff214e5237f0b6091aed40d3878f
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify release APK
+        env:
+          APK_URL: ${{ matrix.apk }}
+          APK_SHA: ${{ matrix.sha }}
+        run: |
+          curl -fsSL --retry 3 "$APK_URL" -o orbit.apk
+          echo "$APK_SHA  orbit.apk" | sha256sum -c
+      - name: Enable hardware virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch release on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ORBIT_PACKAGE: ${{ matrix.package }}
+        with:
+          api-level: 31
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch }}
+          profile: ${{ matrix.profile }}
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 tests/orbit-android.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.package }}-test-results
+          path: device-results/
+          if-no-files-found: ignore
+  ios:
+    name: iPhone simulator (Safari web app)
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start iPhone simulator
+        run: |
+          xcrun simctl list devices available -j > devices.json
+          python3 - <<'PY'
+          import json, os
+          for runtime,devices in reversed(list(json.load(open("devices.json"))["devices"].items())):
+              if "iOS" not in runtime: continue
+              for d in devices:
+                  if d["name"].startswith("iPhone") and d["isAvailable"]:
+                      with open(os.environ["GITHUB_ENV"],"a") as f:
+                          f.write("SIM_UDID="+d["udid"]+"\nSIM_NAME="+d["name"]+"\nSIM_VERSION="+runtime.split("iOS-")[-1].replace("-",".")+"\n")
+                      exit()
+          raise SystemExit("No available iPhone simulator")
+          PY
+      - name: Boot simulator and install automation tools
+        run: |
+          xcrun simctl boot "$SIM_UDID" || true
+          xcrun simctl bootstatus "$SIM_UDID" -b
+          npm install --no-save appium@3
+          npx appium driver install xcuitest
+      - name: Exercise iOS web app on simulator
+        run: |
+          npx appium --port 4723 > appium.log 2>&1 &
+          for i in {1..60}; do curl -fsS http://127.0.0.1:4723/status && break; sleep 2; done
+          python3 tests/orbit-ios.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulator-log
+          path: appium.log
+          if-no-files-found: ignore
