@@ -15,13 +15,13 @@ const OrbitCatalog = (() => {
       if(!line||line.startsWith('#'))continue;
       const fields=line.split('|').map(x=>x.trim());
       if(fields.length===1&&driveId(fields[0]))fields.unshift('03','Drive video '+(byDrive.size+1));
-      const [channel,title,url,s,e,he,runtime]=fields;
+      const [channel,title,url,s,e,he,runtime,series,seriesHe]=fields;
       const drive=url&&driveId(url);
-      if(!drive||!title||title.length>150||fields.length>7||!/^\d{1,2}$/.test(channel)||+channel<1||+channel>categories.length||String(he||'').length>150)throw Error('row');
+      if(!drive||!title||title.length>150||fields.length>9||String(series||'').length>150||String(seriesHe||'').length>150||!/^\d{1,2}$/.test(channel)||+channel<1||+channel>categories.length||String(he||'').length>150)throw Error('row');
       const resource=new URL(url).searchParams.get('resourcekey')||'';
       if(resource&&!/^[a-zA-Z0-9_-]{1,250}$/.test(resource))throw Error('key');
       const episode=number(e),season=number(s)||(episode?1:0);
-      const v={id:drive===original.drive?original.id:'pub-'+drive,drive,resource,title,heTitle:he||'',channel:Number(channel)-1,season,episode};
+      const v={id:drive===original.drive?original.id:'pub-'+drive,drive,resource,title,heTitle:he||'',channel:Number(channel)-1,season,episode,series:series||'',seriesHe:seriesHe||''};
       if(runtime){
         if(!/^\d{1,4}:[0-5]\d$/.test(runtime))throw Error('runtime');
         const [min,sec]=runtime.split(':');v.listedDuration=Number(min)*60+Number(sec)
@@ -33,13 +33,13 @@ const OrbitCatalog = (() => {
     if(!byDrive.size&&!text.includes('# Orbit TV'))throw Error('empty');
     return Array.from(byDrive.values())
   }
-  function line(channel,title,url,season,episode,he){
+  function line(channel,title,url,season,episode,he,series='',seriesHe=''){
     const id=driveId(url);
     if(!id)throw Error('drive');
     const key=new URL(url).searchParams.get('resourcekey');
     const canonical='https://drive.google.com/file/d/'+id+'/view'+(key?'?resourcekey='+encodeURIComponent(key):'');
     const clean=s=>String(s||'').replace(/[|\r\n]/g,' ').trim();
-    const fields=[pad(channel+1),clean(title),canonical,clean(season),clean(episode),clean(he)];
+    const fields=[pad(channel+1),clean(title),canonical,clean(season),clean(episode),clean(he),'',clean(series),clean(seriesHe)];
     while(!fields[fields.length-1])fields.pop();
     const row=fields.join(' | ');
     parse(row);
@@ -59,7 +59,7 @@ const OrbitCatalog = (() => {
       if(!row.listedDuration)delete v.listedDuration;
       if(old&&(old.personalEdit||(!old.published&&old.id===original.id&&['title','heTitle','channel'].some(k=>old[k]!==original[k])))){
         v.personalEdit=true;
-        for(const k of ['title','heTitle','channel'])v[k]=old[k]
+        for(const k of ['title','heTitle','channel','series','seriesHe','season','episode'])if(old[k]!==undefined)v[k]=old[k]
       }
       next.push(v)
     }
@@ -130,13 +130,13 @@ function publishForm(n){
   const info=t('Only a repository editor can publish. Published links and titles are public. Drive permissions stay the same.','רק עורכי המאגר יכולים לפרסם. הקישורים והשמות שיפורסמו יהיו גלויים לכולם. הרשאות Drive יישארו ללא שינוי.');
   dialog('publish',title,'<p>'+info+'</p>'+formField(t('Google Drive video link','קישור לסרטון ב־Google Drive'),'publishUrl','','https://drive.google.com/file/d/…')+formField(t('Title','שם הסרטון'),'publishTitle')+chooser(n)+
     '<div class="episode-pair">'+formField(t('Season (optional)','עונה (לא חובה)'),'publishSeason')+formField(t('Episode (optional)','פרק (לא חובה)'),'publishEpisode')+'</div>'+
-    formField(t('Hebrew title (optional)','שם בעברית (לא חובה)'),'publishHe')+btn('prepare','check',t('Prepare catalog line','הכנת שורה לקטלוג')),'#publishUrl')
+    formField(t('Hebrew title (optional)','שם בעברית (לא חובה)'),'publishHe')+formField(t('Series title (optional)','שם הסדרה (לא חובה)'),'publishSeries')+formField(t('Hebrew series title (optional)','שם הסדרה בעברית (לא חובה)'),'publishSeriesHe')+btn('prepare','check',t('Prepare catalog line','הכנת שורה לקטלוג')),'#publishUrl')
 }
 function preparePublish(){
   const url=$('#publishUrl').value.trim(),title=$('#publishTitle').value.trim();
   if(!title||!driveId(url))return tell(t('Enter a title and a Google Drive video link.','הזינו שם וקישור לסרטון ב־Google Drive.'));
   let row;
-  try{row=OrbitCatalog.line(+$('#dest').value,title,url,$('#publishSeason').value.trim(),$('#publishEpisode').value.trim(),$('#publishHe').value)}
+  try{row=OrbitCatalog.line(+$('#dest').value,title,url,$('#publishSeason').value.trim(),$('#publishEpisode').value.trim(),$('#publishHe').value,$('#publishSeries').value,$('#publishSeriesHe').value)}
   catch(_){return tell(t('Check your link and enter positive season and episode numbers.','בדקו את הקישור ומלאו מספרי עונה ופרק חיוביים.'))}
   dialog('prepared',t('Publish to TVs','פרסום לטלוויזיות'),
     '<p>'+t('Copy this line. Open the catalog on GitHub and paste it on a new line at the end.','העתיקו את השורה. פתחו את הקטלוג ב־GitHub והדביקו אותה בשורה חדשה בסוף הקובץ.')+'</p>'+
@@ -149,3 +149,4 @@ async function copyLine(){
   try{await navigator.clipboard.writeText(el.value);tell(t('Line copied','השורה הועתקה'))}
   catch(_){el.focus();el.select();tell(t('Use Copy on the selected line.','העתיקו את השורה המסומנת.'))}
 }
+

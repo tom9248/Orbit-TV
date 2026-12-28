@@ -31,7 +31,37 @@ function prog(v){return v&&playPos(v)&&v.duration?'<span class="progress"><i sty
 function tell(m){clearTimeout(msgTimer);$('#toast').textContent=m;$('#toast').hidden=false;msgTimer=setTimeout(()=>$('#toast').hidden=true,3900)}
 function titleFor(tabId){return ({playHome:t('Home','בית'),playSaved:t('My library','הספרייה שלי'),all:t('All channels','כל הערוצים'),vod:'VOD',young:'VOD Young',fav:t('Favorites','מועדפים'),history:t('Continue watching','המשך צפייה'),recent:t('Recently added','נוספו לאחרונה')})[tabId]}
 const tabs=isPlay?['playHome','all','vod','young','playSaved','fav','history','recent']:['all','vod','young','fav','history','recent'];
-let playFilter=-1;
+let playFilter=-1,seriesState=null;
+const seriesKey=v=>v&&(v.series||v.episode)?v.channel+':'+String(v.series||v.title).normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase():null;
+const seriesName=v=>rtl()?(v.seriesHe||v.series||v.heTitle||v.title):(v.series||v.title);
+const seriesEpisodes=v=>{const key=seriesKey(v);return key?data.items.filter(x=>seriesKey(x)===key).sort((a,b)=>(a.season||1)-(b.season||1)||(a.episode||0)-(b.episode||0)||String(a.title).localeCompare(b.title)):[]};
+const seasonOf=v=>Number(v.season)||1;
+function seriesCount(a){const n=new Set(a.map(seasonOf)).size;return n+' '+(n===1?t('season','עונה'):t('seasons','עונות'))+' · '+a.length+' '+(a.length===1?t('episode','פרק'):t('episodes','פרקים'))}
+function grouped(a){const seen=new Set();return a.filter(v=>{const k=seriesKey(v)||'item:'+v.id;if(seen.has(k))return false;seen.add(k);return true})}
+function groupTile(v){const a=seriesEpisodes(v);if(!a.length)return tile(v);const sel=a.some(x=>x.id===selected);
+ return '<button class="vcard series-card'+(sel?' selected':'')+'" data-do="series:'+esc(v.id)+'" aria-pressed="'+sel+'"><span class="plate">'+(classic()?classicBrand(v.channel):brand(v.channel))+artFor(v)+'</span><span class="caption"><strong dir="auto">'+esc(seriesName(v))+'</strong><span>'+esc(seriesCount(a))+'</span></span></button>'}
+function episodeHeading(v){const prefix=v.episode?t('Episode ','פרק ')+v.episode:t('Episode','פרק');return v.series&&v.title!==v.series?(v.episode?prefix+' · ':'')+name(v):prefix}
+function openSeries(v){
+ if(!v||!seriesKey(v))return details(v);
+ const origin=screen?lastFocus:document.activeElement.dataset.do;
+ if(screen)hideDialog(false);
+ const a=seriesEpisodes(v);if(!a.length)return;
+ seriesState={key:seriesKey(v),season:seasonOf(v),origin:origin||'series:'+v.id};
+ selected=v.id;channel=v.channel;paint();window.scrollTo(0,0);focusOn($('.series-page [data-do^="watch:"]')||findAct('seriesBack'));
+}
+function closeSeries(){
+ if(!seriesState)return;const k=seriesState.origin;seriesState=null;paint();window.scrollTo(0,0);restore(k);
+}
+function renderSeries(){
+ const a=data.items.filter(x=>seriesKey(x)===seriesState.key).sort((a,b)=>seasonOf(a)-seasonOf(b)||(a.episode||0)-(b.episode||0));
+ if(!a.length){seriesState=null;document.body.classList.remove('series-open');renderShelf();renderHero();return}
+ const v=a.find(x=>x.id===selected)||a[0],seasons=[...new Set(a.map(seasonOf))];
+ if(!seasons.includes(seriesState.season))seriesState.season=seasons[0];
+ const list=a.filter(x=>seasonOf(x)===seriesState.season);
+ const resume=a.filter(x=>x.viewed&&!x.ended&&playPos(x)>0).sort((x,y)=>y.viewed-x.viewed)[0];
+ $('#shelf').innerHTML='<section class="series-page"><div class="series-head">'+btn('seriesBack','back',t('Back','חזרה'),'btn series-back')+'<div class="series-banner"><div class="series-art">'+(artFor(v)||brand(v.channel))+'</div><div><div class="series-kind">'+esc(C(v.channel))+'</div><h1 dir="auto">'+esc(seriesName(v))+'</h1><p>'+esc(seriesCount(a))+'</p>'+(resume?btn('watch:'+resume.id,'play',t('Resume episode ','המשך פרק ')+(resume.episode||'')):btn('watch:'+a[0].id,'play',t('Start watching','התחלת צפייה')))+'</div></div></div><div class="season-list" aria-label="'+esc(t('Seasons','עונות'))+'">'+seasons.map(n=>button('season:'+n,'',t('Season ','עונה ')+n,'season-btn'+(n===seriesState.season?' active':''),t('Season ','עונה ')+n,'aria-pressed="'+(n===seriesState.season)+'"')).join('')+'</div><h2>'+esc(t('Episodes','פרקים'))+'</h2><div class="series-episodes">'+list.map(x=>'<div class="series-episode"><button class="ep-open" data-do="watch:'+esc(x.id)+'"><span class="ep-art">'+(artFor(x)||brand(x.channel))+'</span><span class="ep-copy"><strong dir="auto">'+esc(episodeHeading(x))+'</strong><small>'+esc((videoLength(x)?timecode(videoLength(x))+' · ':'')+(playPos(x)?t('Resume','המשך צפייה'):t('Play episode','ניגון פרק')))+'</small>'+prog(x)+'</span><span class="ep-play">'+icon('play')+'</span></button>'+button('info:'+x.id,'dots',t('Episode details','פרטי פרק'),'roundBtn')+'</div>').join('')+'</div></section>';
+}
+
 function episodes(){let a=data.items.slice();if(isPlay&&tab==='vod'&&playFilter>=0)a=a.filter(x=>x.channel===playFilter);if(tab==='fav')a=a.filter(x=>x.favorite);if(tab==='young')a=a.filter(x=>x.channel===2);if(tab==='history')a=a.filter(x=>x.viewed&&!x.ended).sort((a,b)=>b.viewed-a.viewed);if(tab==='recent')a.sort((a,b)=>b.added-a.added);return a}
 function current(){let v=item(selected);return v&&v.channel===channel?v:channelItems(channel)[0]}
 function meta(v){let a=[];if(v.season)a.push(t('Season ','עונה ')+v.season);if(v.episode)a.push(t('Episode ','פרק ')+v.episode);if(videoLength(v))a.push(timecode(videoLength(v)));if(!src(v)&&v.drive)a.push(driveReady()?t('Drive · Orbit player','Drive · נגן Orbit'):'Google Drive');else a.push(v.mp4?t('Online MP4','MP4 מקוון'):server?t('Home library','ספרייה ביתית'):t('On this device','במכשיר זה'));return a}
@@ -43,7 +73,7 @@ function updateTVTitle(){
 }
 function paint(){
  updateTVTitle();
- document.body.classList.toggle('classic',classic());
+ document.body.classList.toggle('classic',classic());document.body.classList.toggle('series-open',!!seriesState);
  const d=rtl()?'rtl':'ltr';document.documentElement.lang=prefs.lang;document.documentElement.dir=d;$('#details').dir=d;
  let add=t('Add videos','הוספת סרטונים'),lang=t('עברית','English');
  if(isPlay){document.body.dataset.playView=tab;const heading=$('#playPageHeading');if(heading)heading.textContent=titleFor(tab)||C(channel)}
@@ -56,14 +86,15 @@ function paint(){
  renderShelf();renderHero()
 }
 function renderHero(){
+ if(seriesState)return;
  const v=current(),where=$('#details'), key=channel+':'+(v?v.id:'')+':'+photo(v);
  if($('#art').dataset.key!==key){$('#art').dataset.key=key;$('#art').innerHTML='<div class="fallback">'+brand(channel)+'</div>'+artFor(v)}
  if(classic()){classicHero(v);if(v&&src(v)&&!photo(v))loadCover(v);return}
- let des=v?meta(v).map(a=>'<span class="'+(a==='Google Drive'?'drive':'')+'">'+(a==='Google Drive'?icon('drive'):'')+esc(a)+'</span>').join('<i class="dot"></i>'):esc(t('Choose videos from your device or Google Drive.','בחרו סרטונים מהמכשיר או מ־Google Drive.'));
- const play=v&&playPos(v)?t('Resume','המשך צפייה'):t('Play','ניגון'),add=t('Add videos','הוספת סרטונים');
- where.innerHTML='<div class="eyebrow">'+icon('tv')+'<span>'+esc(ch(channel))+'</span><i class="bar"></i><span class="secondary">'+esc(C(channel))+'</span></div><h1 dir="auto">'+esc(v?name(v):C(channel))+'</h1><div class="meta">'+des+'</div>'+
+ let des=v?(seriesKey(v)?[seriesCount(seriesEpisodes(v))]:meta(v)).map(a=>'<span class="'+(a==='Google Drive'?'drive':'')+'">'+(a==='Google Drive'?icon('drive'):'')+esc(a)+'</span>').join('<i class="dot"></i>'):esc(t('Choose videos from your device or Google Drive.','בחרו סרטונים מהמכשיר או מ־Google Drive.'));
+ const play=v&&seriesKey(v)?t('View series','לצפייה בסדרה'):v&&playPos(v)?t('Resume','המשך צפייה'):t('Play','ניגון'),add=t('Add videos','הוספת סרטונים');
+ where.innerHTML='<div class="eyebrow">'+icon('tv')+'<span>'+esc(ch(channel))+'</span><i class="bar"></i><span class="secondary">'+esc(C(channel))+'</span></div><h1 dir="auto">'+esc(v?(seriesKey(v)?seriesName(v):name(v)):C(channel))+'</h1><div class="meta">'+des+'</div>'+
  '<div class="act">'+(v?button('play','play',play,'primary',play)+button('heart','heart',favTitle(v),'roundBtn'+(v.favorite?' wish':''),'','aria-pressed="'+!!v.favorite+'"')+button('details','dots',t('Video details','פרטי סרטון'),'roundBtn'):button('add','add',add,'primary',add)+button('rename','pen',t('Rename channel','שינוי שם הערוץ'),'roundBtn'))+'</div>';
- if(isPlay&&tab==='playHome'&&data.items.length>1)where.innerHTML+='<div class="feature-pager">'+button('featuredPrev','back',t('Previous featured video','הסרטון הקודם'),'roundBtn')+button('featuredNext','next',t('Next featured video','הסרטון הבא'),'roundBtn')+'</div>';
+ if(isPlay&&tab==='playHome'&&grouped(data.items).length>1)where.innerHTML+='<div class="feature-pager">'+button('featuredPrev','back',t('Previous featured video','הסרטון הקודם'),'roundBtn')+button('featuredNext','next',t('Next featured video','הסרטון הבא'),'roundBtn')+'</div>';
  if(v&&src(v)&&!photo(v))loadCover(v);
 }
 function tile(v,n){
@@ -79,12 +110,12 @@ function mobileSection(title,contents,action='',grid=false){
 }
 function renderPlayShelf(){
  const all=data.items.slice(),recent=all.slice().sort((a,b)=>(b.added||0)-(a.added||0)),history=all.filter(v=>v.viewed&&!v.ended).sort((a,b)=>b.viewed-a.viewed),favorites=all.filter(v=>v.favorite);
- const cards=(a,n=12)=>a.slice(0,n).map(v=>tile(v)).join('');
+ const cards=(a,n=12)=>grouped(a).slice(0,n).map(groupTile).join('');
  const sections=[];
  if(tab==='playHome'){
   if(all.length&&!item(selected)){selected=recent[0].id;channel=recent[0].channel}
   if(history.length)sections.push(mobileSection(t('Continue watching','המשך צפייה'),cards(history),'history'));
-  if(recent.length)sections.push(mobileSection(t('Latest episodes','פרקים חדשים'),cards(recent),'recent'));
+  if(recent.length)sections.push(mobileSection(t('Latest series & videos','סדרות וסרטונים חדשים'),cards(recent),'recent'));
   sections.push(mobileSection(t('Explore channels','גלו ערוצים'),categories.map((_,i)=>tile(null,i)).join(''),'all',true));
   if(favorites.length)sections.push(mobileSection(t('My favorites','המועדפים שלי'),cards(favorites),'fav'));
  } else {
@@ -95,6 +126,7 @@ function renderPlayShelf(){
  $('#shelf').innerHTML=sections.join('');
 }
 function renderShelf(){
+ if(seriesState){renderSeries();return}
  if(isPlay&&(tab==='playHome'||tab==='playSaved')){renderPlayShelf();return}
  let a=episodes();
  if(tab!=='all'&&!groupIds[tab]&&a.length&&!a.some(v=>v.id===selected)){selected=a[0].id;channel=a[0].channel}
@@ -102,21 +134,21 @@ function renderShelf(){
  const ids=groupIds[tab]||categories.map((_,i)=>i);
  if(groupIds[tab]&&!ids.includes(channel)){channel=ids[0];selected=(channelItems(channel)[0]||{}).id||''}
  const showingChannels=tab==='all'||groupIds[tab];
- let h=showingChannels?ids.map(i=>tile(null,i)).join(''):a.map(v=>tile(v)).join('');
+ let h=showingChannels?ids.map(i=>tile(null,i)).join(''):grouped(a).map(groupTile).join('');
  let hint=tab==='fav'?t('Select the heart on a video to save it here.','סמנו לב ליד סרטון כדי לשמור אותו כאן.'):tab==='history'?t('Videos you start will appear here.','סרטונים שהתחלתם לצפות בהם יופיעו כאן.'):t('Add your first video to this collection.','הוסיפו את הסרטון הראשון לאוסף הזה.');
  $('#shelf').innerHTML=h?'<div class="sgrid'+(showingChannels?'':' episode-grid')+(prefs.list?' asList':'')+'">'+h+'</div>':'<div class="empty"><h2>'+esc(titleFor(tab))+'</h2><p>'+hint+'</p>'+btn('add','add',t('Add videos','הוספת סרטונים'))+'</div>';
 }
 function choose(el){
  if(!el||!el.dataset.do)return;
  const [act,key]=el.dataset.do.split(':');
- if(act!=='channel'&&act!=='video')return;
- let v=act==='video'?item(key):channelItems(+key)[0];channel=act==='channel'?+key:v.channel;selected=v?v.id:'';
+ if(act!=='channel'&&act!=='video'&&act!=='series')return;
+ let v=act==='channel'?channelItems(+key)[0]:item(key);if(act!=='channel'&&!v)return;channel=act==='channel'?+key:v.channel;selected=v?v.id:'';
  $$('.sgrid .selected').forEach(e=>{e.classList.remove('selected');e.setAttribute('aria-pressed','false')});el.classList.add('selected');el.setAttribute('aria-pressed','true');renderHero()
 }
 function findAct(act,scope=document){return Array.from(scope.querySelectorAll('[data-do]')).find(x=>x.dataset.do===act&&x.offsetWidth)}
 function focusOn(el){if(el){el.focus({preventScroll:true});el.scrollIntoView({block:'nearest',inline:'nearest'})}}
 function restore(k){focusOn(findAct(k)||$('.sgrid .selected')||$('#tabs .active'))}
-function gotoTab(k,keep){tab=k;paint();if(isPlay){window.scrollTo(0,0);return}if(keep)focusOn(findAct(k,$('#tabs')));else focusOn($('.sgrid .selected')||$('#tabs .active'));window.scrollTo(0,0)}
+function gotoTab(k,keep){seriesState=null;tab=k;paint();if(isPlay){window.scrollTo(0,0);return}if(keep)focusOn(findAct(k,$('#tabs')));else focusOn($('.sgrid .selected')||$('#tabs .active'));window.scrollTo(0,0)}
 function btn(id,ic,title,classes='btn primary'){return button(id,ic,title,classes,title)}
 function opt(id,ic,title,desc='',extra=''){return '<button class="opt '+extra+'" data-do="'+esc(id)+'">'+(ic?icon(ic):'')+'<span><strong>'+esc(title)+'</strong>'+(desc?'<small>'+esc(desc)+'</small>':'')+'</span></button>'}
 function linkBtn(url,title){return '<a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+icon('link')+'<span>'+esc(title)+'</span></a>'}
@@ -131,8 +163,8 @@ function chooser(n){return '<label>'+t('Channel','ערוץ')+'<select id="dest">
 function formField(label,id,val='',placeholder=''){return '<label>'+esc(label)+'<input type="text" dir="auto" id="'+id+'" value="'+esc(val)+'" placeholder="'+esc(placeholder)+'" maxlength="'+(id==='driveURL'?550:150)+'" autocomplete="off"></label>'}
 function row(v){return '<div class="entry">'+opt('watch:'+v.id,v.drive&&!src(v)?'drive':'play',name(v),C(v.channel)+(v.episode?' · S'+v.season+' E'+v.episode:''))+button('info:'+v.id,'dots',t('Video details','פרטי סרטון'),'roundBtn')+'</div>'}
 function collection(n){
- const videos=channelItems(n);if(videos.length===1){details(videos[0]);return}if(!videos.length){openAdd(n);return}
- dialog('collection',C(n),'<div class="stack">'+videos.map(row).join('')+'</div><div class="row">'+btn('add','add',t('Add videos','הוספת סרטונים'))+btn('rename','pen',t('Rename','שינוי שם'),'btn')+'</div>')
+ const videos=grouped(channelItems(n));if(videos.length===1){seriesKey(videos[0])?openSeries(videos[0]):details(videos[0]);return}if(!videos.length){openAdd(n);return}
+ dialog('collection',C(n),'<div class="stack">'+videos.map(v=>seriesKey(v)?opt('series:'+v.id,'vod',seriesName(v),seriesCount(seriesEpisodes(v))):row(v)).join('')+'</div><div class="row">'+btn('add','add',t('Add videos','הוספת סרטונים'))+btn('rename','pen',t('Rename','שינוי שם'),'btn')+'</div>')
 }
 function openAdd(n=channel){
  let content=chooser(n)+'<div class="stack">'+opt('direct','play',t('Direct MP4 link','קישור MP4 ישיר'),t('Best for TV remote playback','מומלץ להפעלה בשלט הטלוויזיה'))+opt('drive','drive',t('Google Drive link','קישור מ־Google Drive'),(online?t('Add a link on this device only','הוספת קישור במכשיר זה בלבד'):t('Paste a video sharing link','הדבקת קישור לשיתוף סרטון')));
@@ -142,9 +174,11 @@ function openAdd(n=channel){
  content+='</div><p>'+(isTV&&online?t('Published videos appear automatically. Links you enter here stay on this TV.','סרטונים שפורסמו יופיעו אוטומטית. קישורים שתוסיפו כאן יישארו בטלוויזיה זו.'):isTV&&!server?t('For local videos, connect your PC in TV sync.','לצפייה בסרטונים מקומיים, חברו את המחשב בסנכרון טלוויזיה.'):t(server?'The PC library is shared with paired devices.':'Device imports stay in this browser. For synchronized viewing, use TV sync.',''+(server?'ספריית המחשב משותפת עם מכשירים מקושרים.':'ייבוא מקומי נשמר בדפדפן הזה. לצפייה מסונכרנת בחרו בסנכרון טלוויזיה.')))+'</p>';
  dialog('add',t('Add videos','הוספת סרטונים'),content)
 }
-function directForm(n){dialog('direct',t('Add direct MP4','הוספת קישור MP4 ישיר'),formField(t('Direct HTTPS MP4 URL','קישור HTTPS ישיר ל־MP4'),'directURL','','https://example.com/video.mp4')+formField(t('Title','שם הסרטון'),'videoTitle')+chooser(n)+'<p>'+t('Use a publicly accessible direct video URL, not a webpage or Drive preview.','יש להשתמש בקישור ישיר לסרטון, ולא בדף אינטרנט או בתצוגה מקדימה של Drive.')+'</p>'+btn('directSave','add',t('Add video','הוספת סרטון')),'#directURL')}
+function seriesFields(v={}){return formField(t('Series title (optional)','שם הסדרה (לא חובה)'),'seriesTitle',v.series||'')+'<div class="episode-pair">'+formField(t('Season','עונה'),'seriesSeason',v.season||'')+formField(t('Episode','פרק'),'seriesEpisode',v.episode||'')+'</div>'}
+function seriesValues(){const series=$('#seriesTitle').value.trim(),s=$('#seriesSeason').value.trim(),e=$('#seriesEpisode').value.trim();if([s,e].some(x=>x&&!/^[1-9]\d{0,4}$/.test(x)))throw Error('number');return {series,season:s?+s:(e?1:0),episode:e?+e:0}}
+function directForm(n){dialog('direct',t('Add direct MP4','הוספת קישור MP4 ישיר'),formField(t('Direct HTTPS MP4 URL','קישור HTTPS ישיר ל־MP4'),'directURL','','https://example.com/video.mp4')+formField(t('Title','שם הסרטון'),'videoTitle')+seriesFields()+chooser(n)+'<p>'+t('Use a publicly accessible direct video URL, not a webpage or Drive preview.','יש להשתמש בקישור ישיר לסרטון, ולא בדף אינטרנט או בתצוגה מקדימה של Drive.')+'</p>'+btn('directSave','add',t('Add video','הוספת סרטון')),'#directURL')}
 function driveForm(n){
- dialog('drive',t('Add from Google Drive','הוספה מ־Google Drive'),formField(t('Video link','קישור לסרטון'),'driveURL','','https://drive.google.com/file/d/…')+formField(t('Title','שם הסרטון'),'videoTitle')+chooser(n)+'<p>'+t('Use a link to one video. Each viewer needs permission to open it in Drive.','השתמשו בקישור לסרטון יחיד. נדרשת הרשאת צפייה בקובץ ב־Drive.')+'</p>'+btn('driveSave','add',t('Add video','הוספת סרטון')),'#driveURL')
+ dialog('drive',t('Add from Google Drive','הוספה מ־Google Drive'),formField(t('Video link','קישור לסרטון'),'driveURL','','https://drive.google.com/file/d/…')+formField(t('Title','שם הסרטון'),'videoTitle')+seriesFields()+chooser(n)+'<p>'+t('Use a link to one video. Each viewer needs permission to open it in Drive.','השתמשו בקישור לסרטון יחיד. נדרשת הרשאת צפייה בקובץ ב־Drive.')+'</p>'+btn('driveSave','add',t('Add video','הוספת סרטון')),'#driveURL')
 }
 function details(v){
  if(!v)return;editing=v.id;
@@ -159,7 +193,7 @@ function searchBox(){
 }
 function updateSearch(){
  const q=$('#query').value.toLowerCase().trim(), includes=a=>String(a||'').toLowerCase().includes(q);
- const a=data.items.filter(v=>[v.title,v.heTitle,v.filename,C(v.channel)].some(includes)).map(row);
+ const a=grouped(data.items.filter(v=>[v.title,v.heTitle,v.series,v.seriesHe,v.filename,C(v.channel),v.episode?'S'+seasonOf(v)+' E'+v.episode:''].some(includes))).map(v=>seriesKey(v)?opt('series:'+v.id,'vod',seriesName(v),seriesCount(seriesEpisodes(v))):row(v));
  if(q)categories.forEach((c,i)=>{if([...c,C(i),ch(i)].some(includes))a.push(opt('go:'+i,'tv',C(i),ch(i)))});
  $('#results').innerHTML=a.join('')||'<p>'+t('No matching videos or channels.','לא נמצאו סרטונים או ערוצים מתאימים.')+'</p>'
 }
@@ -269,7 +303,7 @@ async function addFiles(files,n,target){
   if(!server)try{await dbOp(v.id,f);temporary.delete(v.id)}catch(_){temporary.add(v.id);session=true}
   if(target)break
  }
- if(first){tab='all';selected=first.id;channel=first.channel;saveLocal();paint();restore('channel:'+channel)}
+ if(first){seriesState=null;tab='all';selected=first.id;channel=first.channel;saveLocal();paint();restore('channel:'+channel)}
  tell(session?t('Browser storage is full or unavailable. Keep this tab open to play these files.','אחסון הדפדפן מלא או לא זמין. השאירו לשונית זו פתוחה לצפייה.'):t('Added to ','נוסף אל ')+C(channel))
 }
 const extracting=new Set();
@@ -327,11 +361,11 @@ function remember(ended=false){
 }
 function closePlayer(record=true){
  if(!playing)return;
- if(record)remember();
+ const previous=playing;if(record)remember();
  let p=$('#localVideo');playing='';playSession++;clearTimeout(toolsTimer);
  if(p){p.onpause=p.onended=p.ontimeupdate=p.onerror=null;p.pause();p.removeAttribute('src');p.load()}
  if(typeof OrbitDrive!=='undefined')OrbitDrive.clear();
- $('#player').innerHTML='';$('#player').className='';$('#player').hidden=true;document.body.classList.remove('freeze');paint();restore(tab==='all'?'channel:'+channel:'video:'+selected);if(online)checkCatalog()
+ $('#player').innerHTML='';$('#player').className='';$('#player').hidden=true;document.body.classList.remove('freeze');paint();if(seriesState){const v=item(previous);if(v&&seriesKey(v)===seriesState.key&&seasonOf(v)!==seriesState.season){seriesState.season=seasonOf(v);renderSeries()}restore('watch:'+previous)}else restore(tab==='all'?'channel:'+channel:seriesKey(item(selected))?'series:'+selected:'video:'+selected);if(online)checkCatalog()
 }
 function playerTime(n){if(!Number.isFinite(n))return '--:--';return timecode(Math.max(0,Math.floor(n)))}
 function updatePlayerUI(){
@@ -355,7 +389,7 @@ function playVideo(v,preview=false,driveSource=''){
  if(!source&&!v.drive){queuedFile=v.id;$('#pick').multiple=false;$('#pick').click();return}
  playing=v.id;updateTVTitle();const seq=++playSession;if(!diagnostic)change(v,{viewed:Date.now(),ended:false});
  const box=$('#player');box.hidden=false;document.body.classList.add('freeze');
- const q=diagnostic?[]:channelItems(channel),more=q.length>1;
+ const q=diagnostic?[]:seriesKey(v)?seriesEpisodes(v):channelItems(channel).filter(x=>!seriesKey(x)),more=q.indexOf(v)>=0&&q.indexOf(v)<q.length-1;
  box.innerHTML='<div class="toolbar">'+button('back','close',t('Back to guide','חזרה למדריך'),'roundBtn')+'<b dir="auto">'+esc(name(v))+'</b>'+
  (more?button('next','next',t('Next video','הסרטון הבא'),'roundBtn'):'')+(diagnostic?'':button('playerHeart','heart',favTitle(v),'roundBtn'+(v.favorite?' wish':'')))+button('full','full',t('Full screen','מסך מלא'),'roundBtn')+'</div>';
  if(source){
@@ -409,7 +443,7 @@ async function handle(action,trigger){
  if(tabs.includes(k)||groupIds[k]){if(isPlay&&k==='vod')playFilter=-1;gotoTab(k,trigger&&trigger.parentElement.id==='tabs');return}
  switch(k){
  case 'playCategory':playFilter=+id;gotoTab('vod',false);break;
- case 'featuredPrev':case 'featuredNext':{const a=data.items;if(!a.length)break;const i=a.findIndex(v=>v.id===selected),v=a[(i+(k==='featuredNext'?1:a.length-1))%a.length];selected=v.id;channel=v.channel;renderShelf();renderHero();focusOn(findAct(k));break}
+ case 'featuredPrev':case 'featuredNext':{const a=grouped(data.items);if(!a.length)break;const i=a.findIndex(v=>v.id===selected||(seriesKey(v)&&seriesKey(v)===seriesKey(item(selected)))),v=a[(i+(k==='featuredNext'?1:a.length-1))%a.length];selected=v.id;channel=v.channel;renderShelf();renderHero();focusOn(findAct(k));break}
  case 'pin':return pinDigit(id);
  case 'openChannel':collection(channel);break;
  case 'mode':prefs.list=!prefs.list;storeData('orbit.settings.2',prefs);paint();restore('mode');break;
@@ -419,6 +453,9 @@ async function handle(action,trigger){
  case 'grid':case 'list':prefs.list=k==='list';storeData('orbit.settings.2',prefs);paint();restore(k);break;
  case 'channel':choose(trigger);collection(+id);break;
  case 'go':hideDialog(false);channel=+id;selected=(channelItems(channel)[0]||{}).id||'';gotoTab('all');break;
+ case 'series':openSeries(item(id));break;
+ case 'seriesBack':closeSeries();break;
+ case 'season':if(seriesState){seriesState.season=+id;renderSeries();focusOn(findAct('season:'+id))}break;
  case 'video':choose(trigger);details(item(id));break;
  case 'add':openAdd();break;
  case 'publish':publishForm($('#dest')?+$('#dest').value:channel);break;
@@ -433,7 +470,8 @@ async function handle(action,trigger){
  case 'directSave':{
   const url=$('#directURL').value.trim();let u;try{u=new URL(url)}catch(_){tell(t('Enter a valid video URL.','הזינו קישור תקין.'));return}
   if(u.protocol!=='https:'||!(/\.mp4(?:$|[?#])/i.test(url)||/\.m4v(?:$|[?#])/i.test(url))){tell(t('Use a direct HTTPS MP4 or M4V link.','יש להשתמש בקישור HTTPS ישיר ל־MP4 או M4V.'));return}
-  const v={title:$('#videoTitle').value.trim()||t('MP4 video','סרטון MP4'),channel:+$('#dest').value,id:newId(),mp4:url,added:Date.now()};
+  let series;try{series=seriesValues()}catch(_){return tell(t('Enter positive season and episode numbers.','הזינו מספרי עונה ופרק חיוביים.'))}
+  const v={...series,title:$('#videoTitle').value.trim()||t('MP4 video','סרטון MP4'),channel:+$('#dest').value,id:newId(),mp4:url,added:Date.now()};
   data.items.push(v);await save({add:v});channel=v.channel;selected=v.id;hideDialog(false);gotoTab('all');break}
  case 'driveSetup':driveSetup(id?item(id):null);break;
  case 'driveKeySave':{
@@ -448,15 +486,16 @@ async function handle(action,trigger){
   const url=$('#driveURL').value.trim(),d=driveId(url);if(!d){tell(t('Paste a Google Drive video link.','הדביקו קישור לסרטון ב־Google Drive.'));return}
   const clone=data.items.find(v=>v.drive===d);if(clone){details(clone);return}
   const title=$('#videoTitle').value.trim()||t('Drive video ','סרטון Drive ')+(data.items.length+1);
-  const v={title,channel:+$('#dest').value,id:newId(),drive:d,resource:new URL(url).searchParams.get('resourcekey')||'',added:Date.now()};
+  let series;try{series=seriesValues()}catch(_){return tell(t('Enter positive season and episode numbers.','הזינו מספרי עונה ופרק חיוביים.'))}
+  const v={...series,title,channel:+$('#dest').value,id:newId(),drive:d,resource:new URL(url).searchParams.get('resourcekey')||'',added:Date.now()};
   if(online)data.hiddenDrives=data.hiddenDrives.filter(id=>id!==d);if(d===original.drive)Object.assign(v,original);data.items.push(v);await save({add:v});channel=v.channel;selected=v.id;hideDialog(false);gotoTab('all');break}
- case 'play':playVideo(current());break;
+ case 'play':{const v=current();if(seriesKey(v))openSeries(v);else playVideo(v);break}
  case 'watch':playVideo(item(id));break;
  case 'playerHeart':case 'heart':case 'like':{
   const v=k==='like'?item(id):k==='playerHeart'?item(playing):current();if(!v)break;change(v,{favorite:!v.favorite});
   if(k==='playerHeart'){trigger.classList.toggle('wish',!!v.favorite);trigger.setAttribute('aria-label',favTitle(v));trigger.title=favTitle(v)}else{paint();if(k==='like')details(v);else restore('heart')}
   tell(v.favorite?t('Saved to favorites','נוסף למועדפים'):t('Removed from favorites','הוסר מהמועדפים'));break}
- case 'details':details(current());break;
+ case 'details':{const v=current();if(seriesKey(v))openSeries(v);else details(v);break}
  case 'info':details(item(id));break;
  case 'menu':ultimateMenu();break;
  case 'remoteHelp':remoteHelp();break;
@@ -466,8 +505,8 @@ async function handle(action,trigger){
  case 'autoplay':prefs.auto=!prefs.auto;storeData('orbit.settings.2',prefs);settings();focusOn(findAct('autoplay'));break;
  case 'rename':dialog('rename',t('Rename channel','שינוי שם הערוץ'),formField(ch(channel),'renameInput',C(channel))+btn('applyName','check',t('Save','שמירה')),'#renameInput');break;
  case 'applyName':{let s=$('#renameInput').value.trim().slice(0,40);data.names[channel]=s;save({rename:channel,name:s});paint();hideDialog();break}
- case 'edit':{let v=item(editing);dialog('edit',t('Edit details','עריכת פרטים'),formField(t('Title','שם באנגלית'),'titleEn',v.title)+formField(t('Hebrew title','שם בעברית'),'titleHe',v.heTitle)+chooser(v.channel)+btn('applyEdit','check',t('Save','שמירה')),'#titleEn');break}
- case 'applyEdit':{let v=item(editing);if(online&&(v.published||v.id===original.id))v.personalEdit=true;channel=+$('#dest').value;selected=v.id;change(v,{channel,title:$('#titleEn').value.trim()||v.title,heTitle:$('#titleHe').value.trim()});hideDialog(false);gotoTab('all');break}
+ case 'edit':{let v=item(editing);dialog('edit',t('Edit details','עריכת פרטים'),formField(t('Title','שם באנגלית'),'titleEn',v.title)+formField(t('Hebrew title','שם בעברית'),'titleHe',v.heTitle)+seriesFields(v)+chooser(v.channel)+btn('applyEdit','check',t('Save','שמירה')),'#titleEn');break}
+ case 'applyEdit':{let v=item(editing);let series;try{series=seriesValues()}catch(_){return tell(t('Enter positive season and episode numbers.','הזינו מספרי עונה ופרק חיוביים.'))}if(online&&(v.published||v.id===original.id))v.personalEdit=true;channel=+$('#dest').value;selected=v.id;change(v,{...series,channel,title:$('#titleEn').value.trim()||v.title,heTitle:$('#titleHe').value.trim()});hideDialog(false);if(seriesState&&seriesKey(v)===seriesState.key){paint();restore('watch:'+v.id)}else gotoTab('all');break}
  case 'confirm':dialog('confirm',t('Remove from guide?','להסיר מהמדריך?'),'<p>'+t('The original file stays on the computer or in Drive.','הקובץ המקורי נשאר במחשב או ב־Drive.')+'</p><div class="row">'+btn('dismiss',null,t('Cancel','ביטול'),'btn')+btn('remove','trash',t('Remove','הסרה'))+'</div>');break;
  case 'remove':{let id=editing,v=item(id);if(online&&v&&v.drive&&(v.published||v.id===original.id))data.hiddenDrives.push(v.drive);data.items=data.items.filter(v=>v.id!==id);if(urls.has(id)){URL.revokeObjectURL(urls.get(id));urls.delete(id)}if(!server)dbOp(id,null).catch(()=>{});save({remove:id});hideDialog(false);gotoTab('all');break}
  case 'sync':syncBox();break;
@@ -479,7 +518,7 @@ async function handle(action,trigger){
  case 'pause':{const p=$('#localVideo');if(p){p.paused?p.play().catch(()=>{}):p.pause();showTools()}break}
  case 'rewind':seekPlayer(-10);break;
  case 'forward':seekPlayer(10);break;
- case 'next':{let q=channelItems(channel),v=q[(q.findIndex(x=>x.id===playing)+1)%q.length];playVideo(v);break}
+ case 'next':{let currentVideo=item(playing);let q=seriesKey(currentVideo)?seriesEpisodes(currentVideo):channelItems(channel).filter(x=>!seriesKey(x));let v=q[q.findIndex(x=>x.id===playing)+1];if(v)playVideo(v);break}
  case 'search':searchBox();break;
  case 'dismiss':hideDialog();break
  }
@@ -489,6 +528,7 @@ async function handle(action,trigger){
 function back(){
  if(screen){if(screen==='pin')return false;hideDialog();return true}
  if(playing){if($('#player').classList.contains('screen-fill')){$('#player').classList.remove('screen-fill');return true}closePlayer();return true}
+ if(seriesState){closeSeries();return true}
  if(tab!==(isPlay?'playHome':'all')){gotoTab(isPlay?'playHome':'all');return true}
  return false
 }
@@ -561,6 +601,7 @@ async function init(){
  setInterval(tick,10000)
 }
 init();
+
 
 
 
