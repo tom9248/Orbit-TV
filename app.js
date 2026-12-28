@@ -12,7 +12,7 @@ let prefs=loadStore('orbit.settings.2',{lang:'en',list:false,auto:true});
 let data=server?{items:[],names:{}}:loadStore(stateKey,{items:[{...original}],names:{}});
 // Do not bring back a previously removed built-in episode after the first online refresh.
 if(online&&!Array.isArray(data.hiddenDrives))data.hiddenDrives=data.items.some(v=>v.id===original.id)?[]:[original.drive];
-let tab=isPlay?'vod':'all',channel=2,selected=original.id,lastFocus,screen='',editing='',playing='',db=null,queuedFile='',seeking=false,pending=0,revision=-1,paired=false;
+let tab=isPlay?'playHome':'all',channel=2,selected=original.id,lastFocus,screen='',editing='',playing='',db=null,queuedFile='',seeking=false,pending=0,revision=-1,paired=false;
 let msgTimer,toolsTimer,remoteAddress='',pendingChanges=Promise.resolve(),lastRefresh=0;
 const urls=new Map(), covers=new Map(), invalidCovers=new Set(),temporary=new Set();
 const rtl=()=>prefs.lang==='he',t=(en,he)=>rtl()?he:en;
@@ -29,9 +29,10 @@ function photo(v){if(!v)return '';if(isGumball(v))return 'media/young.webp';if(c
 function playPos(v){return v.pos>0&&(!v.duration||v.pos<v.duration-1)?v.pos:0}
 function prog(v){return v&&playPos(v)&&v.duration?'<span class="progress"><i style="width:'+Math.min(100,v.pos/v.duration*100)+'%"></i></span>':''}
 function tell(m){clearTimeout(msgTimer);$('#toast').textContent=m;$('#toast').hidden=false;msgTimer=setTimeout(()=>$('#toast').hidden=true,3900)}
-function titleFor(tabId){return ({all:t('All channels','כל הערוצים'),vod:'VOD',young:'VOD Young',fav:t('Favorites','מועדפים'),history:t('Continue watching','המשך צפייה'),recent:t('Recently added','נוספו לאחרונה')})[tabId]}
-const tabs=['all','vod','young','fav','history','recent'];
-function episodes(){let a=data.items.slice();if(tab==='fav')a=a.filter(x=>x.favorite);if(tab==='young')a=a.filter(x=>x.channel===2);if(tab==='history')a=a.filter(x=>x.viewed&&!x.ended).sort((a,b)=>b.viewed-a.viewed);if(tab==='recent')a.sort((a,b)=>b.added-a.added);return a}
+function titleFor(tabId){return ({playHome:t('Home','בית'),playSaved:t('My library','הספרייה שלי'),all:t('All channels','כל הערוצים'),vod:'VOD',young:'VOD Young',fav:t('Favorites','מועדפים'),history:t('Continue watching','המשך צפייה'),recent:t('Recently added','נוספו לאחרונה')})[tabId]}
+const tabs=isPlay?['playHome','all','vod','young','playSaved','fav','history','recent']:['all','vod','young','fav','history','recent'];
+let playFilter=-1;
+function episodes(){let a=data.items.slice();if(isPlay&&tab==='vod'&&playFilter>=0)a=a.filter(x=>x.channel===playFilter);if(tab==='fav')a=a.filter(x=>x.favorite);if(tab==='young')a=a.filter(x=>x.channel===2);if(tab==='history')a=a.filter(x=>x.viewed&&!x.ended).sort((a,b)=>b.viewed-a.viewed);if(tab==='recent')a.sort((a,b)=>b.added-a.added);return a}
 function current(){let v=item(selected);return v&&v.channel===channel?v:channelItems(channel)[0]}
 function meta(v){let a=[];if(v.season)a.push(t('Season ','עונה ')+v.season);if(v.episode)a.push(t('Episode ','פרק ')+v.episode);if(videoLength(v))a.push(timecode(videoLength(v)));if(!src(v)&&v.drive)a.push(driveReady()?t('Drive · Orbit player','Drive · נגן Orbit'):'Google Drive');else a.push(v.mp4?t('Online MP4','MP4 מקוון'):server?t('Home library','ספרייה ביתית'):t('On this device','במכשיר זה'));return a}
 function artFor(v){return photo(v)?'<img class="'+(isGumball(v)?'posterCut':'')+'" src="'+esc(photo(v))+'" data-art="'+esc(v.id)+'" alt="" referrerpolicy="no-referrer">':''}
@@ -45,10 +46,11 @@ function paint(){
  document.body.classList.toggle('classic',classic());
  const d=rtl()?'rtl':'ltr';document.documentElement.lang=prefs.lang;document.documentElement.dir=d;$('#details').dir=d;
  let add=t('Add videos','הוספת סרטונים'),lang=t('עברית','English');
- $('#top').innerHTML=button('add','add',add,'addTop',add)+button('language','globe',lang,'',lang,'id="lang"')+'<i class="sep"></i><time dir="ltr" id="clock"></time>';tick();
- const rail=isPlay?[['vod','play',t('Home','בית')],['all','tv',t('Channels','ערוצים')],['search','search',t('Search','חיפוש')],['fav','heart',t('Saved','שמורים')],['settings','gear',t('Settings','הגדרות')]]:[['search','search',t('Search','חיפוש')],['all','tv',titleFor('all')],['vod','vod','VOD'],['fav','heart',titleFor('fav')],['history','clock',titleFor('history')],['sync','sync',t('TV sync','סנכרון טלוויזיה')],['menu','gear',t('Menu','תפריט')],[],['full','full',t('Full screen','מסך מלא')],['settings','gear',t('Settings','הגדרות')]];
- $('#rail').innerHTML=rail.map(([k,ic,n])=>!k?'<i></i>':button(k,ic,n,k===tab||(k==='vod'&&['young','recent'].includes(tab))?'active':'')).join('');
- $('#tabs').innerHTML=tabs.map(k=>button(k,'',titleFor(k),k===tab?'active':'',titleFor(k),'aria-pressed="'+(k===tab)+'"')).join('');
+ if(isPlay){document.body.dataset.playView=tab;const heading=$('#playPageHeading');if(heading)heading.textContent=titleFor(tab)||C(channel)}
+ $('#top').innerHTML=isPlay?button('search','search',t('Search','חיפוש'),'play-top-icon')+button('add','add',add,'play-top-icon'):button('add','add',add,'addTop',add)+button('language','globe',lang,'',lang,'id="lang"')+'<i class="sep"></i><time dir="ltr" id="clock"></time>';tick();
+ const rail=isPlay?[['playHome','play',t('Home','בית')],['all','tv',t('Channels','ערוצים')],['vod','vod','VOD'],['playSaved','heart',t('My library','הספרייה שלי')],['settings','gear',t('Settings','הגדרות')]]:[['search','search',t('Search','חיפוש')],['all','tv',titleFor('all')],['vod','vod','VOD'],['fav','heart',titleFor('fav')],['history','clock',titleFor('history')],['sync','sync',t('TV sync','סנכרון טלוויזיה')],['menu','gear',t('Menu','תפריט')],[],['full','full',t('Full screen','מסך מלא')],['settings','gear',t('Settings','הגדרות')]];
+ $('#rail').innerHTML=rail.map(([k,ic,n])=>!k?'<i></i>':button(k,ic,n,k===tab||(k==='vod'&&['young','recent'].includes(tab))||(isPlay&&k==='playSaved'&&['fav','history'].includes(tab))?'active':'')).join('');
+ $('#tabs').innerHTML=isPlay?[-1,...categories.map((_,i)=>i)].map(i=>button('playCategory:'+i,'',i===-1?t('All','הכל'):C(i),i===playFilter?'active':'',i===-1?t('All','הכל'):C(i),'aria-pressed="'+(i===playFilter)+'"')).join(''):tabs.map(k=>button(k,'',titleFor(k),k===tab?'active':'',titleFor(k),'aria-pressed="'+(k===tab)+'"')).join('');
  $('#views').innerHTML=button('grid','grid',t('Grid','תצוגת רשת'),prefs.list?'':'active')+button('list','list',t('List','תצוגת רשימה'),prefs.list?'active':'');
  if(classic()){$('#rail').innerHTML=classicRail();$('#tabs').innerHTML=classicNav()}
  renderShelf();renderHero()
@@ -61,6 +63,7 @@ function renderHero(){
  const play=v&&playPos(v)?t('Resume','המשך צפייה'):t('Play','ניגון'),add=t('Add videos','הוספת סרטונים');
  where.innerHTML='<div class="eyebrow">'+icon('tv')+'<span>'+esc(ch(channel))+'</span><i class="bar"></i><span class="secondary">'+esc(C(channel))+'</span></div><h1 dir="auto">'+esc(v?name(v):C(channel))+'</h1><div class="meta">'+des+'</div>'+
  '<div class="act">'+(v?button('play','play',play,'primary',play)+button('heart','heart',favTitle(v),'roundBtn'+(v.favorite?' wish':''),'','aria-pressed="'+!!v.favorite+'"')+button('details','dots',t('Video details','פרטי סרטון'),'roundBtn'):button('add','add',add,'primary',add)+button('rename','pen',t('Rename channel','שינוי שם הערוץ'),'roundBtn'))+'</div>';
+ if(isPlay&&tab==='playHome'&&data.items.length>1)where.innerHTML+='<div class="feature-pager">'+button('featuredPrev','back',t('Previous featured video','הסרטון הקודם'),'roundBtn')+button('featuredNext','next',t('Next featured video','הסרטון הבא'),'roundBtn')+'</div>';
  if(v&&src(v)&&!photo(v))loadCover(v);
 }
 function tile(v,n){
@@ -70,7 +73,29 @@ function tile(v,n){
  const duration=vid&&videoLength(v)?'<span class="time-badge" dir="ltr">'+timecode(videoLength(v))+'</span>':'';
  return '<button class="'+(vid?'vcard':'channel')+(sel?' selected':'')+'" data-do="'+esc(key)+'" aria-pressed="'+sel+'"><span class="plate">'+(classic()?classicBrand(c):brand(c))+(vid?artFor(v):'')+duration+(vid&&v.favorite?'<span class="heartTag">'+icon('heart')+'</span>':'')+prog(vid?v:channelItems(c)[0])+'</span><span class="caption"><strong dir="auto">'+esc(heading)+'</strong><span dir="auto">'+esc(sub)+'</span></span></button>'
 }
+function mobileSection(title,contents,action='',grid=false){
+ if(!contents)return '';
+ return '<section class="play-section"><div class="section-head"><h2>'+esc(title)+'</h2>'+(action?button(action,'',t('See all','הצג הכל'),'section-link',t('See all','הצג הכל')):'')+'</div><div class="sgrid '+(grid?'play-category-grid':'play-strip')+'">'+contents+'</div></section>';
+}
+function renderPlayShelf(){
+ const all=data.items.slice(),recent=all.slice().sort((a,b)=>(b.added||0)-(a.added||0)),history=all.filter(v=>v.viewed&&!v.ended).sort((a,b)=>b.viewed-a.viewed),favorites=all.filter(v=>v.favorite);
+ const cards=(a,n=12)=>a.slice(0,n).map(v=>tile(v)).join('');
+ const sections=[];
+ if(tab==='playHome'){
+  if(all.length&&!item(selected)){selected=recent[0].id;channel=recent[0].channel}
+  if(history.length)sections.push(mobileSection(t('Continue watching','המשך צפייה'),cards(history),'history'));
+  if(recent.length)sections.push(mobileSection(t('Latest episodes','פרקים חדשים'),cards(recent),'recent'));
+  sections.push(mobileSection(t('Explore channels','גלו ערוצים'),categories.map((_,i)=>tile(null,i)).join(''),'all',true));
+  if(favorites.length)sections.push(mobileSection(t('My favorites','המועדפים שלי'),cards(favorites),'fav'));
+ } else {
+  if(history.length)sections.push(mobileSection(t('Continue watching','המשך צפייה'),cards(history),'history'));
+  if(favorites.length)sections.push(mobileSection(t('My favorites','המועדפים שלי'),cards(favorites),'fav'));
+  if(!sections.length)sections.push('<div class="empty"><h2>'+t('Your library is empty','הספרייה ריקה')+'</h2><p>'+t('Save a video or start watching to find it here.','שמרו סרטון או התחילו לצפות כדי למצוא אותו כאן.')+'</p>'+btn('vod','play',t('Browse videos','עיון בסרטונים'))+'</div>');
+ }
+ $('#shelf').innerHTML=sections.join('');
+}
 function renderShelf(){
+ if(isPlay&&(tab==='playHome'||tab==='playSaved')){renderPlayShelf();return}
  let a=episodes();
  if(tab!=='all'&&!groupIds[tab]&&a.length&&!a.some(v=>v.id===selected)){selected=a[0].id;channel=a[0].channel}
  if(tab==='young'&&!a.length){channel=2;selected=''}
@@ -91,7 +116,7 @@ function choose(el){
 function findAct(act,scope=document){return Array.from(scope.querySelectorAll('[data-do]')).find(x=>x.dataset.do===act&&x.offsetWidth)}
 function focusOn(el){if(el){el.focus({preventScroll:true});el.scrollIntoView({block:'nearest',inline:'nearest'})}}
 function restore(k){focusOn(findAct(k)||$('.sgrid .selected')||$('#tabs .active'))}
-function gotoTab(k,keep){tab=k;paint();if(keep)focusOn(findAct(k,$('#tabs')));else focusOn($('.sgrid .selected')||$('#tabs .active'));window.scrollTo(0,0)}
+function gotoTab(k,keep){tab=k;paint();if(isPlay){window.scrollTo(0,0);return}if(keep)focusOn(findAct(k,$('#tabs')));else focusOn($('.sgrid .selected')||$('#tabs .active'));window.scrollTo(0,0)}
 function btn(id,ic,title,classes='btn primary'){return button(id,ic,title,classes,title)}
 function opt(id,ic,title,desc='',extra=''){return '<button class="opt '+extra+'" data-do="'+esc(id)+'">'+(ic?icon(ic):'')+'<span><strong>'+esc(title)+'</strong>'+(desc?'<small>'+esc(desc)+'</small>':'')+'</span></button>'}
 function linkBtn(url,title){return '<a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+icon('link')+'<span>'+esc(title)+'</span></a>'}
@@ -201,7 +226,7 @@ async function prepareDrive(v){
  }catch(e){if(request===driveRequest&&screen==='driveLoading')driveSetup(v,driveError(e))}
 }
 function settings(){
- dialog('settings',t('Settings','הגדרות'),'<div class="stack">'+(online?opt('driveSetup','drive',t('Google Drive playback','ניגון Google Drive'),driveReady()?t('API key saved','מפתח שמור'):t('Set up the custom player','הגדרת הנגן המותאם')):'')+(isPlay?'':opt('skin','grid',classic()?t('Switch to Cinema layout','מעבר לתצוגת קולנוע'):t('Switch to Guide layout','מעבר לתצוגת מדריך'),t('Choose how Orbit TV shows your library.','בחירת תצוגה לספרייה שלכם ב־Orbit TV.')))+opt('language','globe',t('Language','שפה'),t('Switch to Hebrew · עברית','מעבר לאנגלית · English'))+opt('autoplay','next',t('Play next local video','ניגון הסרטון המקומי הבא'),prefs.auto?t('On','פעיל'):t('Off','כבוי'))+opt('rename','pen',t('Rename this channel','שינוי שם הערוץ'),C(channel))+opt('sync','sync',t('TV sync','סנכרון טלוויזיה'))+opt('full','full',t('Full screen','מסך מלא'))+(isPlay?'':opt('remoteHelp','play',t('Remote control guide','מדריך שלט רחוק')))+opt('aboutOrbit','tv',isPlay?t('About Orbit Play','אודות Orbit Play'):t('About Orbit TV Ultimate','אודות Orbit TV Ultimate'))+'</div><p>'+(isPlay?t('Tap a video to open it. Playback history and settings stay on this device.','לחצו על סרטון לפתיחתו. היסטוריית צפייה והגדרות נשמרות במכשיר זה.'):t('Use the arrow keys and Enter to browse. Press Back or Esc to return.','עברו עם מקשי החצים ואשרו עם Enter. לחזרה לחצו על Back או Esc.'))+'</p>')
+ dialog('settings',t('Settings','הגדרות'),'<div class="stack">'+(online?opt('driveSetup','drive',t('Google Drive playback','ניגון Google Drive'),driveReady()?t('API key saved','מפתח שמור'):t('Set up the custom player','הגדרת הנגן המותאם')):'')+(isPlay?'':opt('skin','grid',classic()?t('Switch to Cinema layout','מעבר לתצוגת קולנוע'):t('Switch to Guide layout','מעבר לתצוגת מדריך'),t('Choose how Orbit TV shows your library.','בחירת תצוגה לספרייה שלכם ב־Orbit TV.')))+opt('language','globe',t('Language','שפה'),t('Switch to Hebrew · עברית','מעבר לאנגלית · English'))+opt('autoplay','next',t('Play next local video','ניגון הסרטון המקומי הבא'),prefs.auto?t('On','פעיל'):t('Off','כבוי'))+opt('rename','pen',t('Rename this channel','שינוי שם הערוץ'),C(channel))+opt('sync','sync',t('TV sync','סנכרון טלוויזיה'))+opt('full','full',t('Full screen','מסך מלא'))+(isPlay?'':opt('remoteHelp','play',t('Remote control guide','מדריך שלט רחוק')))+opt('aboutOrbit','tv',isPlay?t('About Orbit Play','אודות Orbit Play'):t('About Orbit TV Ultimate','אודות Orbit TV Ultimate'))+(isPlay?'<a class="opt" href="console.html">'+icon('gear')+'<span><strong>'+t('Developer console','מסוף בדיקות')+'</strong></span></a>':'')+'</div><p>'+(isPlay?t('Tap a video to open it. Playback history and settings stay on this device.','לחצו על סרטון לפתיחתו. היסטוריית צפייה והגדרות נשמרות במכשיר זה.'):t('Use the arrow keys and Enter to browse. Press Back or Esc to return.','עברו עם מקשי החצים ואשרו עם Enter. לחזרה לחצו על Back או Esc.'))+'</p>')
 }
 function syncBox(){
  if(online){
@@ -381,13 +406,15 @@ function toggleFull(){
 }
 async function handle(action,trigger){
  const [k,id]=action.split(':');if(screen==='pin'&&k!=='pin')return;
- if(tabs.includes(k)||groupIds[k]){gotoTab(k,trigger&&trigger.parentElement.id==='tabs');return}
+ if(tabs.includes(k)||groupIds[k]){if(isPlay&&k==='vod')playFilter=-1;gotoTab(k,trigger&&trigger.parentElement.id==='tabs');return}
  switch(k){
+ case 'playCategory':playFilter=+id;gotoTab('vod',false);break;
+ case 'featuredPrev':case 'featuredNext':{const a=data.items;if(!a.length)break;const i=a.findIndex(v=>v.id===selected),v=a[(i+(k==='featuredNext'?1:a.length-1))%a.length];selected=v.id;channel=v.channel;renderShelf();renderHero();focusOn(findAct(k));break}
  case 'pin':return pinDigit(id);
  case 'openChannel':collection(channel);break;
  case 'mode':prefs.list=!prefs.list;storeData('orbit.settings.2',prefs);paint();restore('mode');break;
  case 'skin':prefs.skin=classic()?'orbit':'guide';prefs.list=false;storeData('orbit.settings.2',prefs);hideDialog(false);gotoTab('all');break;
- case 'home':channel=2;selected=(channelItems(2)[0]||{}).id||'';gotoTab(isPlay?'vod':'all');break;
+ case 'home':channel=2;selected=(channelItems(2)[0]||{}).id||'';gotoTab(isPlay?'playHome':'all');break;
  case 'language':{const settingsOpen=screen==='settings';prefs.lang=rtl()?'en':'he';storeData('orbit.settings.2',prefs);paint();if(settingsOpen)settings();else restore('language');break}
  case 'grid':case 'list':prefs.list=k==='list';storeData('orbit.settings.2',prefs);paint();restore(k);break;
  case 'channel':choose(trigger);collection(+id);break;
@@ -461,7 +488,7 @@ async function handle(action,trigger){
 function back(){
  if(screen){if(screen==='pin')return false;hideDialog();return true}
  if(playing){if($('#player').classList.contains('screen-fill')){$('#player').classList.remove('screen-fill');return true}closePlayer();return true}
- if(tab!=='all'){gotoTab('all');return true}
+ if(tab!==(isPlay?'playHome':'all')){gotoTab(isPlay?'playHome':'all');return true}
  return false
 }
 function spatial(key){
@@ -533,5 +560,6 @@ async function init(){
  setInterval(tick,10000)
 }
 init();
+
 
 
