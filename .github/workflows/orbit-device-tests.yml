@@ -9,6 +9,7 @@ on:
       - '.github/workflows/orbit-device-tests.yml'
       - 'tests/orbit-android.py'
       - 'tests/orbit-ios.py'
+      - 'ios/**'
 permissions:
   contents: read
 concurrency:
@@ -70,7 +71,7 @@ jobs:
           path: device-results/
           if-no-files-found: ignore
   ios:
-    name: iPhone simulator (Safari web app)
+    name: iPhone simulator (native Orbit Play)
     runs-on: macos-15
     timeout-minutes: 35
     steps:
@@ -92,13 +93,15 @@ jobs:
                       exit()
           raise SystemExit("No available iPhone simulator")
           PY
+      - name: Compile native simulator app
+        run: bash ios/build.sh simulator
       - name: Boot simulator and install automation tools
         run: |
           xcrun simctl boot "$SIM_UDID" || true
           xcrun simctl bootstatus "$SIM_UDID" -b
           npm install --no-save appium@3
           npx appium driver install xcuitest
-      - name: Exercise iOS web app on simulator
+      - name: Exercise native iOS app on simulator
         run: |
           npx appium --port 4723 > appium.log 2>&1 &
           for i in {1..60}; do curl -fsS http://127.0.0.1:4723/status && break; sleep 2; done

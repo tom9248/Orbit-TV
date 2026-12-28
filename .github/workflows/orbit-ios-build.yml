@@ -1,0 +1,26 @@
+name: Orbit Play iOS IPA build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/orbit-ios-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build unsigned iPhone and iPad IPA
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify device IPA
+        run: bash ios/build.sh device
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orbit-Play-iOS-unsigned
+          path: |
+            ios-output/Orbit-Play-v1.0-Unsigned.ipa
+            ios-output/Orbit-Play-v1.0-Unsigned.ipa.sha256
+          if-no-files-found: error
