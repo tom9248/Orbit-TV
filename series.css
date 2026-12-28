@@ -27,3 +27,15 @@ body.series-open #shelf{padding:clamp(16px,3vw,48px) var(--gutter) 48px!importan
 .series-page .roundBtn{flex-shrink:0}
 .series-card .caption strong{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:600px){body.series-open #shelf{padding-bottom:20px!important}.series-banner{align-items:flex-start;flex-direction:column;gap:15px}.series-art{width:100%;max-width:none;flex:auto}.series-banner h1{font-size:27px}.series-episode{gap:4px;padding:5px}.ep-art{flex-basis:30%}.ep-play{width:26px;height:26px}.ep-open{gap:8px}.series-page .roundBtn{width:36px;height:36px}}
+/* A TV-first library is the default landing page, rather than the old channel mosaic. */
+body.tv-library #hero{display:none!important}
+body.tv-library #nav{margin-bottom:0}
+body.tv-library #shelf{padding:clamp(18px,3.6vw,65px) clamp(18px,4vw,72px) 40px!important}
+.tv-library-heading h1{font-size:clamp(25px,3.3vw,58px);letter-spacing:-.035em;margin:0 0 1.1em;color:#fff;font-weight:750}
+body.tv-library .sgrid:not(.asList){grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(20px,2.3vw,42px);direction:inherit}
+body.tv-library .sgrid:not(.asList) .plate{aspect-ratio:16/10;border-radius:12px;background:#22232d}
+body.tv-library .sgrid:not(.asList) .selected{transform:none;transform-origin:center}
+body.tv-library .sgrid:not(.asList) .caption,body.tv-library .sgrid:not(.asList) .selected .caption{font-size:clamp(15px,1.65vw,26px);line-height:1.3}
+body.tv-library .sgrid .caption span{color:#b7becb;font-size:.82em}
+body.tv-library .sgrid .selected .plate,body.tv-library .sgrid button:focus-visible .plate{box-shadow:0 0 0 3px #ffce9c,0 5px 22px #0008;outline:0}
+@media(max-width:720px){body.tv-library .sgrid:not(.asList){grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}body.tv-library #shelf{padding-bottom:100px!important}}
