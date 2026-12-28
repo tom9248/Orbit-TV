@@ -226,7 +226,7 @@ async function prepareDrive(v){
  }catch(e){if(request===driveRequest&&screen==='driveLoading')driveSetup(v,driveError(e))}
 }
 function settings(){
- dialog('settings',t('Settings','הגדרות'),'<div class="stack">'+(online?opt('driveSetup','drive',t('Google Drive playback','ניגון Google Drive'),driveReady()?t('API key saved','מפתח שמור'):t('Set up the custom player','הגדרת הנגן המותאם')):'')+(isPlay?'':opt('skin','grid',classic()?t('Switch to Cinema layout','מעבר לתצוגת קולנוע'):t('Switch to Guide layout','מעבר לתצוגת מדריך'),t('Choose how Orbit TV shows your library.','בחירת תצוגה לספרייה שלכם ב־Orbit TV.')))+opt('language','globe',t('Language','שפה'),t('Switch to Hebrew · עברית','מעבר לאנגלית · English'))+opt('autoplay','next',t('Play next local video','ניגון הסרטון המקומי הבא'),prefs.auto?t('On','פעיל'):t('Off','כבוי'))+opt('rename','pen',t('Rename this channel','שינוי שם הערוץ'),C(channel))+opt('sync','sync',t('TV sync','סנכרון טלוויזיה'))+opt('full','full',t('Full screen','מסך מלא'))+(isPlay?'':opt('remoteHelp','play',t('Remote control guide','מדריך שלט רחוק')))+opt('aboutOrbit','tv',isPlay?t('About Orbit Play','אודות Orbit Play'):t('About Orbit TV Ultimate','אודות Orbit TV Ultimate'))+(isPlay?'<a class="opt" href="console.html">'+icon('gear')+'<span><strong>'+t('Developer console','מסוף בדיקות')+'</strong></span></a>':'')+'</div><p>'+(isPlay?t('Tap a video to open it. Playback history and settings stay on this device.','לחצו על סרטון לפתיחתו. היסטוריית צפייה והגדרות נשמרות במכשיר זה.'):t('Use the arrow keys and Enter to browse. Press Back or Esc to return.','עברו עם מקשי החצים ואשרו עם Enter. לחזרה לחצו על Back או Esc.'))+'</p>')
+ dialog('settings',t('Settings','הגדרות'),'<div class="stack">'+(online?opt('driveSetup','drive',t('Google Drive playback','ניגון Google Drive'),driveReady()?t('API key saved','מפתח שמור'):t('Set up the custom player','הגדרת הנגן המותאם')):'')+(isPlay?'':opt('skin','grid',classic()?t('Switch to Cinema layout','מעבר לתצוגת קולנוע'):t('Switch to Guide layout','מעבר לתצוגת מדריך'),t('Choose how Orbit TV shows your library.','בחירת תצוגה לספרייה שלכם ב־Orbit TV.')))+opt('diagnosticPlayback','play',t('Player test','בדיקת נגן'),t('Play a silent test clip','ניגון סרטון בדיקה שקט'))+opt('language','globe',t('Language','שפה'),t('Switch to Hebrew · עברית','מעבר לאנגלית · English'))+opt('autoplay','next',t('Play next local video','ניגון הסרטון המקומי הבא'),prefs.auto?t('On','פעיל'):t('Off','כבוי'))+opt('rename','pen',t('Rename this channel','שינוי שם הערוץ'),C(channel))+opt('sync','sync',t('TV sync','סנכרון טלוויזיה'))+opt('full','full',t('Full screen','מסך מלא'))+(isPlay?'':opt('remoteHelp','play',t('Remote control guide','מדריך שלט רחוק')))+opt('aboutOrbit','tv',isPlay?t('About Orbit Play','אודות Orbit Play'):t('About Orbit TV Ultimate','אודות Orbit TV Ultimate'))+(isPlay?'<a class="opt" href="console.html">'+icon('gear')+'<span><strong>'+t('Developer console','מסוף בדיקות')+'</strong></span></a>':'')+'</div><p>'+(isPlay?t('Tap a video to open it. Playback history and settings stay on this device.','לחצו על סרטון לפתיחתו. היסטוריית צפייה והגדרות נשמרות במכשיר זה.'):t('Use the arrow keys and Enter to browse. Press Back or Esc to return.','עברו עם מקשי החצים ואשרו עם Enter. לחזרה לחצו על Back או Esc.'))+'</p>')
 }
 function syncBox(){
  if(online){
@@ -351,16 +351,16 @@ function showTools(){
 function playVideo(v,preview=false,driveSource=''){
  if(!v)return;if(playing)closePlayer();if(screen)hideDialog(false);
  if(online&&v.drive&&!src(v)&&!preview&&!driveSource){prepareDrive(v);return}
- selected=v.id;channel=v.channel;const source=driveSource||src(v);
+ const diagnostic=!!v.diagnostic;if(!diagnostic){selected=v.id;channel=v.channel}const source=driveSource||src(v);
  if(!source&&!v.drive){queuedFile=v.id;$('#pick').multiple=false;$('#pick').click();return}
- playing=v.id;updateTVTitle();const seq=++playSession;change(v,{viewed:Date.now(),ended:false});
+ playing=v.id;updateTVTitle();const seq=++playSession;if(!diagnostic)change(v,{viewed:Date.now(),ended:false});
  const box=$('#player');box.hidden=false;document.body.classList.add('freeze');
- const q=channelItems(channel),more=q.length>1;
+ const q=diagnostic?[]:channelItems(channel),more=q.length>1;
  box.innerHTML='<div class="toolbar">'+button('back','close',t('Back to guide','חזרה למדריך'),'roundBtn')+'<b dir="auto">'+esc(name(v))+'</b>'+
- (more?button('next','next',t('Next video','הסרטון הבא'),'roundBtn'):'')+button('playerHeart','heart',favTitle(v),'roundBtn'+(v.favorite?' wish':''))+button('full','full',t('Full screen','מסך מלא'),'roundBtn')+'</div>';
+ (more?button('next','next',t('Next video','הסרטון הבא'),'roundBtn'):'')+(diagnostic?'':button('playerHeart','heart',favTitle(v),'roundBtn'+(v.favorite?' wish':'')))+button('full','full',t('Full screen','מסך מלא'),'roundBtn')+'</div>';
  if(source){
   box.classList.add('custom-player');
-  const p=document.createElement('video');p.controls=false;p.autoplay=true;p.playsInline=true;p.id='localVideo';p.tabIndex=-1;
+  const p=document.createElement('video');p.controls=false;p.autoplay=true;p.playsInline=true;if(diagnostic)p.muted=true;p.id='localVideo';p.tabIndex=-1;
   p.onloadedmetadata=()=>{if(playPos(v)>0&&v.pos<p.duration-1)p.currentTime=v.pos};
   p.ontimeupdate=()=>{updatePlayerUI();if(!p.paused&&Date.now()-lastSent>5000)remember()};
   p.onplay=showTools;p.onpause=()=>{if(!p.ended)remember();showTools()};
@@ -462,6 +462,7 @@ async function handle(action,trigger){
  case 'remoteHelp':remoteHelp();break;
  case 'aboutOrbit':aboutOrbit();break;
  case 'settings':settings();break;
+ case 'diagnosticPlayback':playVideo({id:'orbit-diagnostic-clip',channel,title:t('Orbit test clip','סרטון בדיקה Orbit'),mp4:new URL('test-media/orbit-test.mp4',location.href).href,diagnostic:true});break;
  case 'autoplay':prefs.auto=!prefs.auto;storeData('orbit.settings.2',prefs);settings();focusOn(findAct('autoplay'));break;
  case 'rename':dialog('rename',t('Rename channel','שינוי שם הערוץ'),formField(ch(channel),'renameInput',C(channel))+btn('applyName','check',t('Save','שמירה')),'#renameInput');break;
  case 'applyName':{let s=$('#renameInput').value.trim().slice(0,40);data.names[channel]=s;save({rename:channel,name:s});paint();hideDialog();break}
