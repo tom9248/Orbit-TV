@@ -7,7 +7,7 @@ const server=document.documentElement.hasAttribute('data-home-server');
 const online=!server&&location.protocol==='https:'&&typeof OrbitCatalog!=='undefined';
 const stateKey='orbit.guide.v2';
 const HOME_TAB=isPlay?'playHome':(online||isTV?'vod':'all');
-const UI_RELEASE=16;
+const UI_RELEASE=17;
 function loadStore(key,def){try{return JSON.parse(localStorage.getItem(key))||def}catch(_){return def}}
 function storeData(key,v){try{localStorage.setItem(key,JSON.stringify(v));return true}catch(_){return false}}
 let prefs=loadStore('orbit.settings.2',{lang:'en',list:false,auto:true});
@@ -221,13 +221,14 @@ function afterEpisodeSave(v,draft){
  else gotoTab(isTV?HOME_TAB:'all');
 }
 function driveFolderId(value){
+ if(/^[A-Za-z0-9_-]{8,200}$/.test(value))return {id:value,resource:''};
  try{const u=new URL(value);if(u.protocol!=='https:'||u.hostname!=='drive.google.com')return null;const m=u.pathname.match(/\/folders\/([A-Za-z0-9_-]{8,200})(?:\/|$)/);const resource=u.searchParams.get('resourcekey')||'';return m&&(!resource||/^[A-Za-z0-9_-]{1,250}$/.test(resource))?{id:m[1],resource}:null}catch(_){return null}
 }
 function folderForm(url='',title=''){
  folderDraft=null;
  dialog('driveFolder',t('Import Google Drive folder','ייבוא תיקייה מ־Google Drive'),
-  '<p>'+t('Add the videos you have permission to use to a series on this device. Other files are ignored.','הוסיפו לסדרה סרטונים שיש לכם הרשאה להשתמש בהם. קבצים אחרים לא ייובאו.')+'</p>'+
-  formField(t('Drive folder link','קישור לתיקיית Drive'),'folderURL',url,'https://drive.google.com/drive/folders/…')+
+  '<p>'+t('Import a folder once, then choose Import & follow to automatically check for new episodes on this device. Other files are ignored.','ייבאו תיקייה פעם אחת ובחרו ייבוא ומעקב כדי לבדוק פרקים חדשים באופן אוטומטי. קבצים אחרים לא ייובאו.')+'</p>'+
+  formField(t('Drive folder link or ID','קישור או מזהה תיקיית Drive'),'folderURL',url,'https://drive.google.com/drive/folders/…')+
   formField(t('Series title','שם הסדרה'),'folderSeries',title)+formField(t('Default season','עונת ברירת מחדל'),'folderSeason','1')+chooser(channel)+
   '<p id="folderStatus" role="status"></p><div class="stack">'+btn('folderScan','search',t('Find episodes','חיפוש פרקים'))+(!driveReady()?opt('driveSetup','drive',t('Set up Google Drive API key','הגדרת מפתח Drive API')):'')+'</div>','#folderURL');
 }
@@ -241,13 +242,16 @@ function folderEpisode(file,series,defaultSeason){
  title=title.replace(/\s+-\s+(?:video(?:\s+.*)?|vid|upscaled)$/i,'').trim()||series;
  return {id:'folder-'+file.id,drive:file.id,resource:file.resourceKey||'',series,title,season,episode,filename:file.name};
 }
-async function folderScan(){
- if(screen!=='driveFolder')return;
- const f=driveFolderId($('#folderURL').value.trim()),series=$('#folderSeries').value.trim(),season=Number($('#folderSeason').value),n=+$('#dest').value;
- const status=$('#folderStatus');if(!f||!series||!Number.isInteger(season)||season<1||season>99999){status.textContent=t('Enter a folder link, series title and valid season.','הזינו קישור תיקייה, שם סדרה ומספר עונה תקין.');return}
- if(!driveReady()){status.textContent=t('Set up your Google Drive API key first.','תחילה הגדירו מפתח Google Drive API.');return}
- const scan=findAct('folderScan',$('#box'));if(scan.disabled)return;scan.disabled=true;status.textContent=t('Reading file names…','קורא שמות קבצים…');
- try{
+const followedKey='orbit.followed.folders.1';
+let followBusy=false;
+function followedFolders(){const a=loadStore(followedKey,[]);return Array.isArray(a)?a.filter(x=>x&&/^[A-Za-z0-9_-]{8,200}$/.test(x.id||'')&&typeof x.series==='string').slice(0,30):[]}
+function followIgnored(id){return followedFolders().find(x=>x.id===id)?.ignored||[]}
+function storeFollowed(a){return storeData(followedKey,a)}
+function rememberFolder(d){
+ const old=followedFolders(),before=old.find(x=>x.id===d.folder.id);
+ return storeFollowed([...old.filter(x=>x.id!==d.folder.id),{id:d.folder.id,resource:d.folder.resource||'',series:d.series,channel:d.channel,season:d.season,ignored:before?.ignored||[],checked:Date.now()}].slice(-30));
+}
+async function listFolderFiles(f){
   const files=[];let page='',pages=0;
   do{
    const u=new URL('https://www.googleapis.com/drive/v3/files');u.searchParams.set('key',OrbitDrive.getKey());u.searchParams.set('q',"'"+f.id+"' in parents and trashed = false");u.searchParams.set('fields','nextPageToken,files(id,name,mimeType,resourceKey,capabilities(canDownload))');u.searchParams.set('pageSize','100');if(page)u.searchParams.set('pageToken',page);
@@ -255,24 +259,60 @@ async function folderScan(){
    const r=await fetch(u,{headers,credentials:'omit',cache:'no-store',referrerPolicy:'origin',signal:AbortSignal.timeout?AbortSignal.timeout(20000):undefined});
    if(!r.ok)throw Error('access');const result=await r.json();files.push(...(result.files||[]));page=result.nextPageToken||'';if(++pages>20)throw Error('size');
   }while(page);
-  if(screen!=='driveFolder'||!status.isConnected)return;
+ return files
+}
+function planFolderEpisodes(files,series,season,n,ignored=[]){
   const video=files.filter(x=>/^[A-Za-z0-9_-]{8,200}$/.test(x.id||'')&&/^video\//.test(x.mimeType||'')&&/\.(mp4|m4v|webm)$/i.test(x.name||'')&&x.capabilities?.canDownload!==false&&(!x.resourceKey||/^[A-Za-z0-9_-]{1,250}$/.test(x.resourceKey)));
   const parsed=video.map(x=>({...folderEpisode(x,series,season),channel:n,added:Date.now()})).sort((a,b)=>a.season-b.season||(a.episode||Infinity)-(b.episode||Infinity)||a.filename.localeCompare(b.filename,undefined,{numeric:true}));
   const existing=data.items.filter(v=>seriesKey(v)===seriesKey({series,channel:n,title:series,episode:1})),used=new Set(existing.filter(x=>x.episode).map(x=>seasonOf(x)+':'+x.episode)),driveIds=new Set(data.items.map(v=>v.drive).filter(Boolean)),seen=new Set();let next=1;
   const accepted=[];
-  for(const v of parsed){if(driveIds.has(v.drive)||seen.has(v.drive))continue;seen.add(v.drive);if(!v.episode){while(used.has(v.season+':'+next))next++;v.episode=next++;}const key=v.season+':'+v.episode;if(used.has(key))continue;used.add(key);accepted.push(v)}
-  if(!accepted.length){status.textContent=t('No new playable video files found. Check folder access and episode numbers.','לא נמצאו סרטונים חדשים שניתן להפעיל. בדקו הרשאות ומספרי פרקים.');return}
-  folderDraft={series,channel:n,items:accepted};
-  dialog('folderReview',t('Review episodes','בדיקת פרקים'),'<p>'+esc(series)+' · '+accepted.length+' '+t('episodes ready to import','פרקים מוכנים לייבוא')+'</p><div class="stack">'+accepted.map(v=>'<div class="opt"><span><strong>'+esc('S'+v.season+' E'+v.episode+' · '+v.title)+'</strong><small>'+esc(v.filename)+'</small></span></div>').join('')+'</div><p>'+esc(String(files.length-accepted.length)+' '+t('other or duplicate files ignored','קבצים אחרים או כפולים לא יובאו'))+'</p>'+btn('folderSave','add',t('Import episodes','ייבוא פרקים')));
+  for(const v of parsed){if(driveIds.has(v.drive)||seen.has(v.drive)||ignored.includes(v.drive))continue;seen.add(v.drive);if(!v.episode){while(used.has(v.season+':'+next))next++;v.episode=next++;}const key=v.season+':'+v.episode;if(used.has(key))continue;used.add(key);accepted.push(v)}
+ return accepted
+}
+function applyFolderItems(d){let added=[];for(const v of d.items){if(data.items.some(x=>x.drive===v.drive||(seriesKey(x)===seriesKey(v)&&seasonOf(x)===v.season&&+x.episode===v.episode)))continue;if(d.folder)v.followFolder=d.folder.id;data.items.push(v);added.push(v)}if(added.length)saveLocal();return added}
+function followedBox(){
+ const a=followedFolders();
+ dialog('followed',t('Automatic folder sync','סנכרון תיקיות אוטומטי'),'<p>'+t('Folders are private to this device. New episodes are added while browsing; nothing is deleted in Drive.','התיקיות פרטיות למכשיר זה. פרקים חדשים מתווספים בזמן הדפדוף; דבר אינו נמחק ב־Drive.')+'</p><div class="stack">'+a.map(f=>'<div class="entry">'+opt('followNow:'+f.id,'refresh',f.series,f.checked?t('Last checked: ','בדיקה אחרונה: ')+new Date(f.checked).toLocaleString():t('Not checked yet','טרם נבדק'))+button('unfollow:'+f.id,'close',t('Stop following','הפסקת מעקב'),'roundBtn')+'</div>').join('')+opt('driveFolder','folder',t('Follow another folder','מעקב אחר תיקייה נוספת'))+'</div>');
+}
+async function syncFollowed(manualId=''){
+ if(!online||followBusy||(!manualId&&(screen||playing||document.hidden))||!driveReady())return;
+ const a=followedFolders().filter(f=>!manualId||f.id===manualId);if(!a.length)return;followBusy=true;let count=0,failed=false;
+ try{for(const f of a){
+  if(!manualId&&(screen||playing||document.hidden))break;
+  try{const files=await listFolderFiles(f);if(!manualId&&(screen||playing||document.hidden))break;
+   const current=followedFolders().find(x=>x.id===f.id);if(!current)continue;
+   const items=planFolderEpisodes(files,current.series,current.season,current.channel,current.ignored||[]);
+   count+=applyFolderItems({items,folder:current}).length;
+   storeFollowed(followedFolders().map(x=>x.id===f.id?{...x,checked:Date.now()}:x));
+  }catch(_){failed=true}
+ }
+ if(count){const active=document.activeElement.dataset.do;paint();if(!screen)restore(active||'');tell(t('New folder episodes: ','פרקים חדשים בתיקייה: ')+count)}
+ else if(manualId)tell(failed?t('Folder check failed. Check Drive access.','בדיקת התיקייה נכשלה. בדקו הרשאות Drive.'):t('Folder is up to date','התיקייה מעודכנת'));
+ if(manualId&&screen==='followed')followedBox();
+ }finally{followBusy=false}
+}
+async function folderScan(){
+ if(screen!=='driveFolder')return;
+ const f=driveFolderId($('#folderURL').value.trim()),series=$('#folderSeries').value.trim(),season=Number($('#folderSeason').value),n=+$('#dest').value;
+ const status=$('#folderStatus');if(!f||!series||!Number.isInteger(season)||season<1||season>99999){status.textContent=t('Enter a folder link, series title and valid season.','הזינו קישור תיקייה, שם סדרה ומספר עונה תקין.');return}
+ if(!driveReady()){status.textContent=t('Set up your Google Drive API key first.','תחילה הגדירו מפתח Google Drive API.');return}
+ const scan=findAct('folderScan',$('#box'));if(scan.disabled)return;scan.disabled=true;status.textContent=t('Reading file names…','קורא שמות קבצים…');
+ try{
+  const files=await listFolderFiles(f);
+  if(screen!=='driveFolder'||!status.isConnected)return;
+  const accepted=planFolderEpisodes(files,series,season,n,followIgnored(f.id));
+  folderDraft={series,channel:n,items:accepted,folder:f,season};
+  dialog('folderReview',t('Review episodes','בדיקת פרקים'),'<p>'+esc(series)+' · '+accepted.length+' '+t('new episodes ready to import','פרקים חדשים מוכנים לייבוא')+'</p><div class="stack">'+accepted.map(v=>'<div class="opt"><span><strong>'+esc('S'+v.season+' E'+v.episode+' · '+v.title)+'</strong><small>'+esc(v.filename)+'</small></span></div>').join('')+'</div><p>'+esc(String(files.length-accepted.length)+' '+t('other or duplicate files ignored','קבצים אחרים או כפולים לא יובאו'))+'</p><div class="stack">'+btn('folderFollowSave','sync',t('Import & follow','ייבוא ומעקב'))+(accepted.length?btn('folderSave','add',t('Import once','ייבוא חד פעמי'),'btn'):'')+'</div>');
  }catch(_){if(status.isConnected)status.textContent=t('Could not list this folder. Check sharing permissions and your Drive API key.','לא ניתן לקרוא את התיקייה. בדקו הרשאות שיתוף ואת מפתח Drive API.')}
  finally{scan.disabled=false}
 }
-async function folderSave(){
+async function folderSave(follow=false){
  if(!folderDraft||screen!=='folderReview')return;
- const d=folderDraft;folderDraft=null;let added=[];
- for(const v of d.items){if(data.items.some(x=>x.drive===v.drive||(seriesKey(x)===seriesKey(v)&&seasonOf(x)===v.season&&+x.episode===v.episode)))continue;data.items.push(v);added.push(v);if(server)await save({add:v})}
- if(!server)saveLocal();hideDialog(false);if(!added.length){tell(t('No new episodes','אין פרקים חדשים'));return}
- tab='vod';if(isPlay)playFilter=-1;const v=added[0];selected=v.id;channel=v.channel;seriesState={key:seriesKey(v),season:seasonOf(v),origin:'series:'+v.id};paint();window.scrollTo(0,0);focusOn(findAct('seriesBack'));tell(t('Imported ','יובאו ')+added.length+' '+t('episodes','פרקים'))
+ const d=folderDraft;folderDraft=null;
+ if(follow&&!rememberFolder(d)){tell(t('Could not save folder settings.','לא ניתן לשמור הגדרות תיקייה.'));return}
+ const added=applyFolderItems(d);hideDialog(false);
+ if(!added.length){tell(follow?t('Folder followed. New episodes will appear automatically.','התיקייה במעקב. פרקים חדשים יופיעו אוטומטית.'):t('No new episodes','אין פרקים חדשים'));return}
+ tab='vod';if(isPlay)playFilter=-1;const v=added[0];selected=v.id;channel=v.channel;seriesState={key:seriesKey(v),season:seasonOf(v),origin:'series:'+v.id};paint();window.scrollTo(0,0);focusOn(findAct('seriesBack'));tell(t('Imported ','יובאו ')+added.length+' '+t('episodes','פרקים')+(follow?' · '+t('Following folder','עוקב אחר התיקייה'):''))
 }
 function details(v){
  if(!v)return;editing=v.id;
@@ -358,7 +398,7 @@ function settings(){
 }
 function syncBox(){
  if(online){
-  let controls=opt('checkFeed','refresh',t('Check for new videos','בדיקת סרטונים חדשים'),refreshStatus());
+  let controls=opt('followed','folder',t('Automatic folder sync','סנכרון תיקיות אוטומטי'),followedFolders().length+' '+t('followed folders','תיקיות במעקב'))+opt('checkFeed','refresh',t('Check for new videos','בדיקת סרטונים חדשים'),refreshStatus());
   if(data.hiddenDrives.length)controls+=opt('restoreFeed','vod',t('Show hidden guide videos','הצגת סרטונים מוסתרים'),String(data.hiddenDrives.length));
   if(!isTV)controls+=opt('publish','add',t('Publish to TVs','פרסום לטלוויזיות'),t('For the owner · add a public Drive link','לבעלי המאגר · הוספת קישור Drive ציבורי'))+opt('pcSync','sync',t('Connect to PC library','חיבור לספריית המחשב'));
   dialog('sync',t('TV sync','סנכרון טלוויזיה'),'<p>'+t('Orbit TV checks for published videos when you open the guide and every minute while browsing. Playback is never interrupted.','המדריך בודק אם נוספו סרטונים בפתיחה ובכל דקה בזמן הדפדוף. הצפייה לא תיעצר.')+'</p><div class="stack">'+controls+'</div><p>'+t('Favorites, history and private imports stay on this device.','המועדפים, ההיסטוריה והייבוא הפרטי נשארים במכשיר הזה.')+'</p>');
@@ -555,6 +595,10 @@ async function handle(action,trigger){
  case 'driveFolder':folderForm();break;
  case 'folderScan':await folderScan();break;
  case 'folderSave':await folderSave();break;
+ case 'folderFollowSave':await folderSave(true);break;
+ case 'followed':followedBox();break;
+ case 'followNow':await syncFollowed(id);break;
+ case 'unfollow':storeFollowed(followedFolders().filter(f=>f.id!==id));followedBox();break;
  case 'newSeries':episodeSources(null,$('#dest')?+$('#dest').value:channel);break;
  case 'chooseEpisode':chooseEpisodeSeries();break;
  case 'episodeAdd':{const v=item(id);if(v&&seriesKey(v))episodeSources(v);break}
@@ -612,7 +656,7 @@ async function handle(action,trigger){
  case 'edit':{let v=item(editing);dialog('edit',t('Edit details','עריכת פרטים'),formField(t('Title','שם באנגלית'),'titleEn',v.title)+formField(t('Hebrew title','שם בעברית'),'titleHe',v.heTitle)+seriesFields(v)+chooser(v.channel)+btn('applyEdit','check',t('Save','שמירה')),'#titleEn');break}
  case 'applyEdit':{let v=item(editing);let series;try{series=seriesValues()}catch(_){return tell(t('Enter positive season and episode numbers.','הזינו מספרי עונה ופרק חיוביים.'))}if(online&&(v.published||v.id===original.id))v.personalEdit=true;channel=+$('#dest').value;selected=v.id;change(v,{...series,channel,title:$('#titleEn').value.trim()||v.title,heTitle:$('#titleHe').value.trim()});hideDialog(false);if(seriesState&&seriesKey(v)===seriesState.key){paint();restore('watch:'+v.id)}else gotoTab('all');break}
  case 'confirm':dialog('confirm',t('Remove from guide?','להסיר מהמדריך?'),'<p>'+t('The original file stays on the computer or in Drive.','הקובץ המקורי נשאר במחשב או ב־Drive.')+'</p><div class="row">'+btn('dismiss',null,t('Cancel','ביטול'),'btn')+btn('remove','trash',t('Remove','הסרה'))+'</div>');break;
- case 'remove':{let id=editing,v=item(id);if(online&&v&&v.drive&&(v.published||v.id===original.id))data.hiddenDrives.push(v.drive);data.items=data.items.filter(v=>v.id!==id);if(urls.has(id)){URL.revokeObjectURL(urls.get(id));urls.delete(id)}if(!server)dbOp(id,null).catch(()=>{});save({remove:id});hideDialog(false);gotoTab('all');break}
+ case 'remove':{let id=editing,v=item(id);if(v&&v.drive)storeFollowed(followedFolders().map(f=>f.id===v.followFolder?{...f,ignored:[...new Set([...(f.ignored||[]),v.drive])]}:f));if(online&&v&&v.drive&&(v.published||v.id===original.id))data.hiddenDrives.push(v.drive);data.items=data.items.filter(v=>v.id!==id);if(urls.has(id)){URL.revokeObjectURL(urls.get(id));urls.delete(id)}if(!server)dbOp(id,null).catch(()=>{});save({remove:id});hideDialog(false);gotoTab('all');break}
  case 'sync':syncBox();break;
  case 'connect':location.href='connect.html';break;
  case 'refresh':hideDialog(false);await refresh(true);break;
@@ -716,9 +760,9 @@ async function init(){
   if(!playing&&!screen){paint();if(document.activeElement===document.body)focusOn($('.sgrid .selected'))}
  }
  if(online){
-  startCatalog();setInterval(checkInterfaceRelease,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkInterfaceRelease()});checkInterfaceRelease();
+  startCatalog();setInterval(syncFollowed,300000);setInterval(checkInterfaceRelease,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkInterfaceRelease()});checkInterfaceRelease();
   if(params.get('publish')==='1'&&!isTV)publishForm(channel);
-  const importParams=new URLSearchParams(location.hash.slice(1));if(importParams.has('orbit_folder'))folderForm(importParams.get('orbit_folder'),importParams.get('series')||'')
+  const importParams=new URLSearchParams(location.hash.slice(1));if(importParams.has('orbit_folder'))folderForm(importParams.get('orbit_folder'),importParams.get('series')||'');else syncFollowed();document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncFollowed()})
  }
  setInterval(tick,10000)
 }
